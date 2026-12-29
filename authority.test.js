@@ -40,17 +40,17 @@ test("each owner writes their own container and reads both", t => {
   const { host, heads, a, b, admin } = fixture(t);
   const left = note(a, "one"), right = note(b, "two");
   assert.deepEqual(host.read(a, "right"), { revision: null, standing: [] });
-  host.write(a, "left", left);
-  host.write(b, "right", right);
+  host.write(a, "left", null, [left]);
+  host.write(b, "right", null, [right]);
   for (const reader of [a, b]) {
     assert.deepEqual(host.read(reader, "left").standing.map(row => row.ref), [left.ref]);
     assert.deepEqual(host.read(reader, "right").standing.map(row => row.ref), [right.ref]);
   }
   const before = heads();
-  assert.throws(() => host.write(a, "right", note(a, "extra")), /denied/);
-  assert.throws(() => host.write(b, "left", note(b, "extra")), /denied/);
+  assert.throws(() => host.write(a, "right", null, [note(a, "extra")]), /denied/);
+  assert.throws(() => host.write(b, "left", null, [note(b, "extra")]), /denied/);
   assert.throws(() => host.read(admin, "left"), /denied/);
-  assert.throws(() => host.write(admin, "left", note(admin, "extra")), /denied/);
+  assert.throws(() => host.write(admin, "left", null, [note(admin, "extra")]), /denied/);
   assert.throws(() => host.read(a, "unknown"), /denied/);
   assert.deepEqual(heads(), before);
 });
@@ -59,15 +59,15 @@ test("a valid body alone, a co-signature and a false caller key confer no access
   const { host, heads, a, b } = fixture(t);
   const item = note(a, "one");
   const { proof } = signAssertion(item.bytes, "co-sign", b);
-  assert.throws(() => host.write(b, "left", item), /wrong author/);
-  assert.throws(() => host.write(b, "right", { ...item, proof }), /author signature/);
+  assert.throws(() => host.write(b, "left", null, [item]), /wrong author/);
+  assert.throws(() => host.write(b, "right", null, [{ ...item, proof }]), /author signature/);
   assert.throws(() => host.read({ key: a.key, sign: key().sign }, "left"));
   assert.deepEqual(heads(), [null, null, null]);
 });
 
 test("changing only the pinned program makes reads owner-only", t => {
   const { store, host, owners, a, b, admin } = fixture(t);
-  host.write(a, "left", note(a, "one"));
+  host.write(a, "left", null, [note(a, "one")]);
   const restricted = authority(store, policy(owners, { sharedReads: false, administrators: [admin.key] }));
   assert.notDeepEqual(host.pin, restricted.pin);
   assert.deepEqual(restricted.read(a, "left"), host.read(b, "left"));
@@ -76,15 +76,15 @@ test("changing only the pinned program makes reads owner-only", t => {
 
 test("the current program decides a self-grant, even if the proposed program would allow it", t => {
   const { host, heads, a, b, admin } = fixture(t);
-  host.write(a, "left", note(a, "one"));
-  host.write(b, "right", note(b, "two"));
+  host.write(a, "left", null, [note(a, "one")]);
+  host.write(b, "right", null, [note(b, "two")]);
   const before = heads();
   const parent = host.parent;
   const takeover = policy({ left: a.key, right: a.key }, { administrators: [a.key] });
   const extra = note(a, "extra");
 
   assert.throws(() => host.amend(amendment(a, parent, takeover)), /denied/);
-  assert.throws(() => host.write(a, "right", extra), /denied/);
+  assert.throws(() => host.write(a, "right", null, [extra]), /denied/);
   assert.equal(host.parent, parent);
   assert.deepEqual(heads(), before);
 
@@ -93,8 +93,8 @@ test("the current program decides a self-grant, even if the proposed program wou
   assert.notEqual(host.parent, parent);
   assert.deepEqual(heads().slice(0, 2), before.slice(0, 2));
   assert.equal(heads()[2].rev, 1);
-  host.write(a, "right", extra);
-  assert.throws(() => host.write(b, "right", note(b, "extra")), /denied/);
+  host.write(a, "right", before[1].revision, [extra]);
+  assert.throws(() => host.write(b, "right", null, [note(b, "extra")]), /denied/);
 });
 
 test("an intervening amendment during signing governs the pending operation", t => {
@@ -107,7 +107,7 @@ test("an intervening amendment during signing governs the pending operation", t 
       return a.sign(message);
     },
   };
-  assert.throws(() => host.write(signer, "left", note(a, "one")), /denied/);
+  assert.throws(() => host.write(signer, "left", null, [note(a, "one")]), /denied/);
   assert.equal(heads()[0], null);
   assert.equal(heads()[2].rev, 1);
 });
@@ -125,8 +125,8 @@ test("revocation defeats both delayed delivery and a fresh signature on the new 
   const operator = key();
   const { store, host, heads, owners, initial, admin, a, b } = fixture(t, operator.key);
   const stale = authority(store, initial);
-  host.write(a, "left", note(a, "one"));
-  host.write(b, "right", note(b, "two"));
+  host.write(a, "left", null, [note(a, "one")]);
+  host.write(b, "right", null, [note(b, "two")]);
   const proposed = policy({ left: a.key, right: a.key }, { administrators: [admin.key] });
   const delayed = amendment(admin, host.parent, proposed);
   const revoked = policy(owners, { administrators: [operator.key] });
@@ -138,8 +138,8 @@ test("revocation defeats both delayed delivery and a fresh signature on the new 
   assert.throws(() => host.amend(amendment(admin, parent, proposed)), /denied/);
   assert.throws(() => stale.amend(delayed), /unknown governance head/);
   assert.throws(() => stale.read(a, "left"), /unknown governance head/);
-  assert.throws(() => stale.write(a, "left", note(a, "extra")), /unknown governance head/);
-  assert.throws(() => host.write(a, "right", note(a, "extra")), /denied/);
+  assert.throws(() => stale.write(a, "left", null, [note(a, "extra")]), /unknown governance head/);
+  assert.throws(() => host.write(a, "right", null, [note(a, "extra")]), /denied/);
   assert.equal(host.parent, parent);
   assert.deepEqual(heads(), before);
 });
@@ -164,7 +164,7 @@ test("a revocation committed between decision and governance import wins", t => 
 test("restart replays permissions from the initial pin and keeps the exact parent", t => {
   const { reopen, host, heads, owners, initial, a, b, admin } = fixture(t);
   const original = host.parent;
-  host.write(a, "left", note(a, "one"));
+  host.write(a, "left", null, [note(a, "one")]);
   const restricted = policy(owners, { sharedReads: false, administrators: [b.key] });
   const first = amendment(admin, original, restricted);
   host.amend(first);
@@ -245,21 +245,20 @@ test("private withdrawals leave the other owner's shared answer and evidence unc
   }
 
   const shared = note(a, "shared");
-  host.write(a, "left", shared);
-  host.write(b, "right", note(b, "sibling"));
+  host.write(a, "left", null, [shared]);
+  host.write(b, "right", null, [note(b, "sibling")]);
   const before = sharedView();
   assert.deepEqual(before.answers[0].standing.map(row => row.ref), [shared.ref]);
   assert.throws(() => host.read(b, "draft"), /denied/);
 
   const secret = note(a, "private only");
-  host.write(a, "draft", shared);
-  host.write(a, "draft", secret);
+  let draft = host.write(a, "draft", null, [shared, secret]);
   assert.equal(host.read(a, "draft").standing.length, 2);
   assert.deepEqual(sharedView(), before);
 
   for (const item of [shared, secret]) {
     const removal = withdraw(a, item);
-    host.write(a, "draft", removal);
+    draft = host.write(a, "draft", draft.revision, [removal]);
     const refs = host.read(a, "draft").standing.map(row => row.ref);
     assert.ok(!refs.some(ref => Buffer.from(ref).equals(item.ref)));
     assert.ok(refs.some(ref => Buffer.from(ref).equals(removal.ref)));
@@ -267,6 +266,77 @@ test("private withdrawals leave the other owner's shared answer and evidence unc
   }
   evidence.length = 0;
   assert.throws(() => host.read(b, "draft"), /denied/);
-  assert.throws(() => host.write(b, "draft", note(b, "intrusion")), /denied/);
+  assert.throws(() => host.write(b, "draft", null, [note(b, "intrusion")]), /denied/);
   assert.deepEqual(evidence, []);
+});
+
+test("a withdrawal and replacement commit together at the expected head", t => {
+  const { host, heads, a, b } = fixture(t);
+  const original = note(a, "old");
+  const first = host.write(a, "left", null, [original]);
+  const change = [withdraw(a, original), note(a, "new")];
+  const second = host.write(a, "left", first.revision, change);
+  assert.equal(second.rev, first.rev + 1);
+  assert.equal(second.bodiesAdded, 2);
+  assert.equal(second.proofsAdded, 2);
+  const answer = host.read(b, "left");
+  assert.deepEqual(answer.revision, second.revision);
+  assert.deepEqual(new Set(answer.standing.map(row => row.ref)), new Set(change.map(item => item.ref)));
+
+  const before = heads();
+  assert.throws(() => host.write(a, "left", first.revision, change), /head-changed/);
+  assert.throws(() => host.write(a, "left", null, [original]), /head-changed/);
+  assert.equal(host.write(a, "left", second.revision, change).created, false);
+  assert.deepEqual(heads(), before);
+});
+
+test("bad or oversized batches cannot commit a prefix", t => {
+  const { host, heads, a, b } = fixture(t);
+  const first = note(a, "first");
+  const submit = items => host.write(a, "left", null, items);
+  assert.throws(() => submit([first, note(b, "other author")]), /wrong author/);
+  assert.throws(() => submit([first, { ...note(a, "last"), proof: first.proof }]));
+  assert.throws(() => submit([]), /invalid batch size/);
+  assert.throws(() => submit(Array(33).fill(first)), /invalid batch size/);
+  const big = note(a, "a".repeat(64 * 1024));
+  assert.throws(() => submit([first, big, big]), /batch too large/);
+  for (const invalid of [undefined, "initial", randomBytes(31)]) {
+    assert.throws(() => host.write(a, "left", invalid, [first]), /invalid expected head/);
+  }
+  assert.deepEqual(heads(), [null, null, null]);
+});
+
+test("signing cannot swap batch members or move the expected head", t => {
+  const { host, a } = fixture(t);
+  const { revision } = host.write(a, "left", null, [note(a, "first")]);
+  const items = [note(a, "second"), note(a, "third")];
+  const signer = {
+    key: a.key,
+    sign(message) {
+      revision.fill(0);
+      items[0].bytes.fill(0);
+      items[1] = note(a, "swapped");
+      return a.sign(message);
+    },
+  };
+  host.write(signer, "left", revision, items);
+  const values = host.read(a, "left").standing.map(row => row.pointers[0].target.value);
+  assert.deepEqual(values.sort(), ["first", "second", "third"]);
+});
+
+test("an intervening data write makes the whole correction stale at import", t => {
+  const { store, host, initial, a } = fixture(t);
+  const old = note(a, "old");
+  const first = host.write(a, "left", null, [old]);
+  const interrupted = authority({
+    head: store.head,
+    importItems(...args) {
+      host.write(a, "left", first.revision, [note(a, "intervening")]);
+      return store.importItems(...args);
+    },
+  }, initial);
+  const change = [withdraw(a, old), note(a, "new")];
+  assert.throws(() => interrupted.write(a, "left", first.revision, change), /head-changed/);
+  const values = host.read(a, "left").standing.map(row => row.pointers[0].target.value);
+  assert.deepEqual(values.sort(), ["intervening", "old"]);
 });
