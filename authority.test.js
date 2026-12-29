@@ -340,3 +340,52 @@ test("an intervening data write makes the whole correction stale at import", t =
   const values = host.read(a, "left").standing.map(row => row.pointers[0].target.value);
   assert.deepEqual(values.sort(), ["intervening", "old"]);
 });
+
+test("a pin fixes the data revision while current permissions govern access", t => {
+  const { host, reopen, initial, owners, a, b, admin } = fixture(t);
+  const old = note(a, "old");
+  const { revision } = host.write(a, "left", null, [old]);
+  const before = host.read(b, "left");
+  host.write(a, "left", revision, [withdraw(a, old), note(a, "new")]);
+  assert.notDeepEqual(host.read(b, "left"), before);
+  assert.deepEqual(host.read(b, "left", revision), before);
+  const mutable = revision.slice();
+  const signer = {
+    key: b.key,
+    sign(message) {
+      mutable.fill(0);
+      return b.sign(message);
+    },
+  };
+  assert.deepEqual(host.read(signer, "left", mutable), before);
+
+  const restricted = policy(owners, { sharedReads: false, administrators: [admin.key] });
+  const revoke = amendment(admin, host.parent, restricted);
+  const reader = {
+    key: b.key,
+    sign(message) {
+      host.amend(revoke);
+      return b.sign(message);
+    },
+  };
+  assert.throws(() => host.read(reader, "left", revision), /denied/);
+  assert.throws(() => host.read(b, "left", randomBytes(32)), /denied/);
+  const recovered = authority(reopen(), initial);
+  assert.throws(() => recovered.read(b, "left", revision), /denied/);
+  assert.deepEqual(recovered.read(a, "left", revision), before);
+  recovered.amend(amendment(admin, recovered.parent, initial));
+  assert.deepEqual(recovered.read(b, "left", revision), before);
+});
+
+test("missing, foreign and malformed pins never fall back to the latest data", t => {
+  const { host, a, b } = fixture(t);
+  const { revision } = host.write(a, "left", null, [note(a, "one")]);
+  assert.throws(() => host.read(b, "right", revision), /incomplete/);
+  host.write(b, "right", null, [note(b, "two")]);
+  for (const pin of [revision, randomBytes(32), host.pin]) {
+    assert.throws(() => host.read(b, "right", pin), /incomplete/);
+  }
+  for (const pin of [null, randomBytes(31), { revision }]) {
+    assert.throws(() => host.read(b, "right", pin), /invalid data revision/);
+  }
+});

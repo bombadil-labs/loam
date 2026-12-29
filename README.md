@@ -26,9 +26,9 @@ npm test
 ```
 
 The tests model a shared application's access rules in one store. Both
-owners read both shared containers. Each signs and writes only their own. A second
-program restricts reads to the owner with the same host, keys and data.
-Application approvals stay outside Loam.
+owners read both shared containers. Each signs and writes only their own.
+A second program restricts reads to the owner with the same host, keys
+and data. Application approvals stay outside Loam.
 
 ### How decisions work
 
@@ -52,6 +52,14 @@ Restart replays governance from the initial program in revision order.
 Each revision must add one amendment with its author proof already present.
 Replay uses the same parent and permission checks as live adoption.
 Restoring a previous program still gives it a new governance revision.
+
+### Pinned reads
+
+`read(signer, name)` returns the current data revision and standing items.
+Pass a 32-byte data revision as the third argument to read that snapshot.
+The caller signs the requested revision. Loam checks current permissions
+before looking it up in the named container. A missing or foreign revision
+fails. A reader who loses access cannot use an old pin to regain it.
 
 ### Atomic corrections
 
