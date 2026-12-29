@@ -6,7 +6,7 @@ import { createConnection, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { localSigner } from "rhizomatic/algebra";
+import { ExecutionLimit, localSigner } from "rhizomatic/algebra";
 import { localStore } from "rhizomatic/store";
 import { amendment, authority, challenge, signed } from "./authority.js";
 import { policy } from "./policy.js";
@@ -178,4 +178,34 @@ test("32 signed items totaling exactly 128 KiB fit the socket frame", async t =>
   const result = await db.write(a, "left", null, full);
   assert.equal(result.bodiesAdded, 32);
   assert.equal((await db.read(a, "left")).standing.length, 32);
+});
+
+test("a socket read refuses 2,049 standing keys and can still read the 2,048-key pin", async t => {
+  const { start, host, db, a, b } = fixture(t);
+  await start();
+  let pin = null;
+  for (let i = 0; i < 2048; i += 32) {
+    const batch = Array.from({ length: 32 }, (_, j) => note(a, String(i + j)));
+    pin = host.write(a, "left", pin, batch).revision;
+  }
+  host.write(a, "left", pin, [note(a, "extra")]);
+  await assert.rejects(db.read(b, "left"), /refused/);
+  assert.equal((await db.read(b, "left", pin)).standing.length, 2048);
+  assert.equal(host.read(b, "left").standing.length, 2049);
+});
+
+test("the query output limit applies before socket reply encoding", async t => {
+  const { start, host, db, a, b } = fixture(t);
+  await start();
+  const large = i => note(a, String(i).repeat(110_000));
+  let pin = null;
+  for (let i = 0; i < 9; i++) pin = host.write(a, "left", pin, [large(i)]).revision;
+  host.write(a, "left", pin, [large(9)]);
+
+  const session = host.session();
+  const { proof } = signed(b, challenge(session.nonce, "read", "left"));
+  assert.throws(() => session.read({ key: b.key, proof }, "left"), ExecutionLimit);
+  await assert.rejects(db.read(b, "left"), /refused/);
+  assert.equal((await db.read(b, "left", pin)).standing.length, 9);
+  assert.equal(host.read(b, "left").standing.length, 10);
 });
