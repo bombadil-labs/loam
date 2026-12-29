@@ -78,7 +78,7 @@ item. Withdrawing each privately leaves the other owner's shared answers,
 encoded store requests and responses unchanged. The withdrawal itself
 remains visible to the private owner. Withdrawal does not erase history.
 
-### Read over a local Unix socket
+### Read and write over a local Unix socket
 
 Run this example from the repository root after installation. It puts the
 host and caller in one process for convenience. Only the caller needs the
@@ -90,7 +90,7 @@ import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { localSigner } from "rhizomatic/algebra";
 import { localStore } from "rhizomatic/store";
-import { authority } from "./authority.js";
+import { authority, signed } from "./authority.js";
 import { policy } from "./policy.js";
 import { client, listen } from "./socket.js";
 
@@ -102,7 +102,12 @@ const host = authority(store, policy({ notes: owner.key }));
 const service = await listen(host, path);
 try {
   const db = client(path);
-  console.log(await db.read(owner, "notes"));
+  const note = signed(owner, [
+    { role: "note", context: null, target: { kind: "text", value: "hello" } },
+  ]);
+  const { revision } = await db.write(owner, "notes", null, [note]);
+  const { standing } = await db.read(owner, "notes", revision);
+  console.log(standing[0].pointers[0].target.value);
 } finally {
   await service.close();
   store.close();
@@ -114,8 +119,9 @@ EOF
 Use a trusted socket path in a private directory owned by the current
 user (mode 0700). The client trusts the host and filesystem, including
 parent directories and other processes with the same user ID. It signs
-its own request with a fresh server nonce. Replies are unsigned. Only
-reads are available over the socket. Amendments stay local to the host.
+its own request with a fresh server nonce. Replies are unsigned.
+Amendments stay local to the host. If a connection fails after sending
+a write, the batch may have committed. Check the container before retrying.
 
 One request per connection, eight connections at once. The five-second
 I/O deadline includes the challenge and cannot interrupt synchronous
