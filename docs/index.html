@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Run a local Loam database. Follow a signed correction, read an earlier revision, and see how a change of permissions affects both.">
+  <title>Loam v2 · A field guide to shared data</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="guide.css">
+  <script src="guide.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <nav aria-label="Guide">
+    <a class="brand" href="#main"><img src="mark.svg" width="34" height="34" alt="">Loam <span>v2</span></a>
+    <a href="#explore">Walkthrough</a>
+    <a href="#start">Quickstart</a>
+    <a href="#reference">Reference</a>
+    <a href="https://github.com/bombadil-labs/loam/tree/v2">GitHub <span aria-hidden="true">↗</span></a>
+  </nav>
+</header>
+
+<main id="main">
+  <div class="hero">
+    <div>
+      <p class="label"><span class="sun"></span> Local preview &nbsp;/&nbsp; Node.js 24</p>
+      <h1>Shared data.<br><em>Local rules.</em></h1>
+      <p class="lead">Keep signed records in one local database. Each person writes in their own notebook. A program decides who can read it.</p>
+      <div class="actions">
+        <a class="button" href="#start">Run locally <span aria-hidden="true">↓</span></a>
+        <a href="#explore">See how it works</a>
+      </div>
+    </div>
+    <img src="valley.svg" width="600" height="480" alt="">
+  </div>
+
+  <section id="explore">
+    <div class="intro">
+      <p class="label">01 &nbsp; / &nbsp; Walkthrough</p>
+      <h2>One notebook, two readers</h2>
+      <p>Mira records four herons at the marsh. She checks her photo and corrects the count to seven. Her colleague Jo can read either version while they share their notebooks.</p>
+    </div>
+    <div class="experiment">
+      <form hidden aria-label="Explore the notebook">
+        <fieldset>
+          <legend>Who’s reading?</legend>
+          <label><input type="radio" name="reader" value="0">Mira · owner</label>
+          <label><input type="radio" name="reader" value="1" checked>Jo · colleague</label>
+        </fieldset>
+        <fieldset>
+          <legend>Which entry?</legend>
+          <label><input type="radio" name="pin" value="0">Original</label>
+          <label><input type="radio" name="pin" value="1" checked>Corrected</label>
+        </fieldset>
+        <fieldset>
+          <legend>Current access</legend>
+          <label><input type="radio" name="access" value="0" checked>Shared</label>
+          <label><input type="radio" name="access" value="1">Owner only</label>
+        </fieldset>
+      </form>
+      <div class="page" hidden>
+        <p class="label">Marsh notebook <span id="rev"></span></p>
+        <output aria-live="polite" aria-atomic="true"><strong></strong><span></span></output>
+        <p class="caption">Recorded results from <a href="https://github.com/bombadil-labs/loam/blob/v2/example.js">example.js</a></p>
+      </div>
+    </div>
+    <details open id="results">
+      <summary>All eight results</summary>
+      <table>
+        <caption>Heron counts returned by the local example</caption>
+        <thead><tr><th scope="col">Reader</th><th scope="col">Access now</th><th scope="col">Original</th><th scope="col">Corrected</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Mira</th><td>Shared</td><td>4</td><td>7</td></tr>
+          <tr><th scope="row">Jo</th><td>Shared</td><td>4</td><td>7</td></tr>
+          <tr><th scope="row">Mira</th><td>Owner only</td><td>4</td><td>7</td></tr>
+          <tr><th scope="row">Jo</th><td>Owner only</td><td>Denied</td><td>Denied</td></tr>
+        </tbody>
+      </table>
+    </details>
+    <p class="insight">A pin identifies <em>one revision</em> of a notebook. Today’s rules decide <em>who may read it</em>. Changing the rules can’t recall a copy Jo already saved.</p>
+  </section>
+
+  <section id="start">
+    <div class="intro">
+      <p class="label">02 &nbsp; / &nbsp; Quickstart</p>
+      <h2>Run the field notes</h2>
+      <p>Use the latest Node.js 24.x release, npm and Git on Linux. The example creates temporary keys, a SQLite file and a private Unix socket. It removes them when it finishes.</p>
+    </div>
+    <div class="snippet">
+      <div><span>Terminal</span><button type="button" aria-live="polite" hidden>Copy commands</button></div>
+      <pre tabindex="0" aria-label="Installation commands"><code>git clone --branch v2 --single-branch https://github.com/bombadil-labs/loam.git loam-v2
+cd loam-v2
+npm ci --ignore-scripts
+node example.js</code></pre>
+    </div>
+    <p>Compare the output with <a href="#results">all eight results</a>. Jo’s last two reads should say <strong>Denied</strong>. Run <code>npm test</code> for the full suite. Node may print an experimental SQLite warning.</p>
+    <h3>What just happened?</h3>
+    <ol class="steps">
+      <li><strong>Choose a starting rule.</strong> Two public keys identify the notebook owners. An operator pins the exact program that grants shared reads and owner-only writes.</li>
+      <li><strong>Correct a signed record.</strong> Mira signs a withdrawal and a replacement. One write adds both to her container. No reader can see half the correction.</li>
+      <li><strong>Change the rule.</strong> An administrator signs a replacement program. The current program decides who can install it. A proposal can’t grant itself permission.</li>
+    </ol>
+    <p>Try changing the corrected count in <a href="https://github.com/bombadil-labs/loam/blob/v2/example.js">the example</a> and run it again. The original count and the two refusals should stay the same.</p>
+  </section>
+
+  <section id="reference">
+    <div class="intro">
+      <p class="label">03 &nbsp; / &nbsp; Reference</p>
+      <h2>Build on Loam</h2>
+      <p><a href="https://github.com/bombadil-labs/rhizomatic">Rhizomatic</a> stores signed statements and runs programs. Loam checks the caller’s signature and enforces the program’s answer. Your application decides what the statements mean.</p>
+    </div>
+    <h3>From a local checkout</h3>
+    <p>Import <a href="https://github.com/bombadil-labs/loam/blob/v2/policy.js">policy.js</a> and
+      <a href="https://github.com/bombadil-labs/loam/blob/v2/authority.js">authority.js</a> on the host.
+      <a href="https://github.com/bombadil-labs/loam/blob/v2/socket.js">socket.js</a> connects local clients.
+      These interfaces are experimental.</p>
+    <div class="snippet">
+      <div><span>Choose a policy</span></div>
+      <pre tabindex="0" aria-label="Example policy"><code>const owners = { marsh: mira.key, meadow: jo.key };
+const initial = policy(owners, {
+  sharedReads: true,
+  administrators: [admin.key]
+});
+const host = authority(store, initial);</code></pre>
+    </div>
+    <p>The operator assigns this program the role of <strong>root</strong>. Each notebook is a named collection called a <strong>container</strong>. Each local client signs its request with a fresh challenge from the host. Your application connects that key to a person.</p>
+    <dl>
+      <dt><code>policy(owners, options)</code></dt>
+      <dd>Build a program from a map of shared container names to public keys. Owners read the shared set and write their own. Set <code>sharedReads: false</code> to limit reads to the owner. Use <code>privateOwners</code> for a separate map of private containers and <code>administrators</code> for keys that may change the program.</dd>
+      <dt><code>authority(store, initialProgram)</code></dt>
+      <dd>Start the host or replay its rule changes. Keep the original program outside the store and supply it on every restart. Keep each private signing key with its owner.</dd>
+      <dt><code>await listen(host, path)</code></dt>
+      <dd>Listen on a Unix socket in a trusted directory owned by the current user with mode <code>0700</code>. Give <code>client(path)</code> the same absolute path. Close the service before closing the store.</dd>
+      <dt><code>await db.read(signer, name, pin?)</code></dt>
+      <dd>Read the latest revision or pass its 32-byte identifier to revisit it. A missing or foreign pin fails. An unpinned read of an unwritten container returns a null revision and no items. The <code>standing</code> list includes withdrawals that still apply. Select the roles your app displays.</dd>
+      <dt><code>await db.write(signer, name, expectedHead, items)</code></dt>
+      <dd>Send 1–32 signed items, at most 128 KiB of bodies and proofs together. Pass <code>null</code> for a new container. Otherwise use the revision you read. If another writer got there first, read again and reconsider the change. After a lost reply, check what committed before retrying.</dd>
+      <dt><code>host.amend(amendment(admin, host.parent, nextProgram))</code></dt>
+      <dd>Replace the rule locally. The signed proposal binds the next program to the current program and governance revision. A delayed proposal fails if the parent has changed, even if the rules have since changed back.</dd>
+    </dl>
+    <h3>Socket limits</h3>
+    <p>Use a socket path up to 100 UTF-8 bytes and container names up to 256 bytes. The host takes eight simultaneous connections, one request each. A five-second I/O deadline covers the exchange, including signing. It cannot interrupt synchronous computation.</p>
+    <p>Requests are limited to 320 KiB and replies to 1 MiB. The host can read and encode a much larger result before checking the reply size. Keep containers small. An oversized answer fails as a whole. A refusal does not mean the notebook is empty. The socket omits the reason, so the example checks it on the host.</p>
+    <h3>Moving a notebook</h3>
+    <p>Keep the signed bodies and proofs together. Changing the container’s source or boundary can change its revision identifiers even when the statements match. Record a mapping from old pins to new ones and compare the answers at each revision before switching readers.</p>
+    <div class="limits">
+      <h3>Before you use real data</h3>
+      <p>One host must own the store and handle all writes. Separate containers have no joint transaction. The client trusts the socket path, its parent directories, other processes under the same user ID and the host’s unsigned replies. Anyone with direct access to the database can bypass the host.</p>
+      <p>Startup replays governance, with work growing quadratically. It cannot detect a rollback to a valid older store on its own or audit historical data writes. The private withdrawal test checks answers and supporting evidence. Timing and resource use are outside that test.</p>
+      <p>Withdrawal changes what stands. It leaves history intact. Remote hosting, federation and verified erasure remain future work.</p>
+    </div>
+  </section>
+</main>
+<footer>
+  <a class="brand" href="#main"><img src="mark.svg" width="28" height="28" alt="">Loam</a>
+  <a href="https://github.com/bombadil-labs/loam/tree/v2">Source</a>
+  <a href="https://github.com/bombadil-labs/loam/tree/loam1-final">v1 archive</a>
+  <a href="#main">Back to top ↑</a>
+</footer>
+</body>
+</html>
