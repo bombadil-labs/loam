@@ -68,6 +68,8 @@ function copyRevision(bytes, label) {
   return new Uint8Array(bytes);
 }
 
+export const readPin = pin => pin === undefined ? undefined : copyRevision(pin, "data revision");
+
 // Require one new standing amendment with author proof at each revision.
 // A later signature cannot make an earlier unsigned amendment acceptable.
 function* history(store) {
@@ -93,18 +95,18 @@ function* history(store) {
 }
 
 export function challenge(nonce, action, name, expected, claims = []) {
-  const challenge = [
+  const pointers = [
     { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
     { role: "nonce", context: null, target: { kind: "text", value: nonce } },
   ];
   if (expected !== undefined) {
     const value = expected === null ? "initial" : hex(expected);
-    challenge.push({ role: "revision", context: null, target: { kind: "text", value } });
+    pointers.push({ role: "revision", context: null, target: { kind: "text", value } });
   }
   for (const { ref, proof } of claims) {
-    challenge.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
+    pointers.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
   }
-  return challenge;
+  return pointers;
 }
 
 function localActor(signer, ...args) {
@@ -160,12 +162,16 @@ export function authority(store, program) {
     return dataContainer(name);
   }
 
-  function read(actor, name, requested, limits) {
-    const container = authorize(actor, "read", name);
-    const revision = requested ?? store.head(container)?.revision;
-    if (!revision) return { revision: null, standing: [] };
-    const { standing } = checked(storeStanding({ store, container, revision, all: true, limits }));
-    return { revision, standing };
+  function reader(authenticate, limits) {
+    return (credentials, name, pin) => {
+      const requested = readPin(pin);
+      const actor = authenticate(credentials, "read", name, requested);
+      const container = authorize(actor, "read", name);
+      const revision = requested ?? store.head(container)?.revision;
+      if (!revision) return { revision: null, standing: [] };
+      const { standing } = checked(storeStanding({ store, container, revision, all: true, limits }));
+      return { revision, standing };
+    };
   }
 
   // One fresh challenge per connection. No authorization survives the round trip.
@@ -178,14 +184,8 @@ export function authority(store, program) {
       const { bytes } = assertion(key, challenge(nonce, ...args));
       return verified({ bytes, proof }).signer;
     }
-    return {
-      nonce,
-      read(credentials, name, pin) {
-        const requested = pin === undefined ? undefined : copyRevision(pin, "data revision");
-        const reader = actor(credentials, "read", name, requested);
-        return read(reader, name, requested, { ...DEFAULT_LIMITS, candidates: 2048, suppliedOctets: 2 ** 20 });
-      },
-    };
+    const limits = { ...DEFAULT_LIMITS, candidates: 2048, suppliedOctets: 2 ** 20 };
+    return { nonce, read: reader(actor, limits) };
   }
 
   return {
@@ -201,10 +201,7 @@ export function authority(store, program) {
       revision = result.revision;
       plan = next;
     },
-    read(signer, name, pin) {
-      const requested = pin === undefined ? undefined : copyRevision(pin, "data revision");
-      return read(localActor(signer, "read", name, requested), name, requested);
-    },
+    read: reader(localActor),
     write(signer, name, expectedHead, items) {
       const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
       const count = Array.isArray(items) ? items.length : 0;
