@@ -208,7 +208,8 @@ export function authority(store, program) {
       const { bytes } = assertion(key, challenge(nonce, ...args));
       return verified({ bytes, proof }).signer;
     }
-    const limits = { ...DEFAULT_LIMITS, candidates: 2048, suppliedOctets: 2 ** 20 };
+    // Each store query has its own budget. A standing read can issue many queries.
+    const limits = { ...DEFAULT_LIMITS, keyColumns: 2048, outputOctets: 2 ** 20 };
     return { nonce, read: reader(actor, limits), write: writer(actor) };
   }
 
