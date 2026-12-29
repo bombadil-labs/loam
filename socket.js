@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { lstatSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { challenge, signed } from "./authority.js";
+import { challenge, readPin, signed } from "./authority.js";
 
 const requestLimit = 320 * 1024;
 const replyLimit = 1024 * 1024;
@@ -34,6 +34,7 @@ function validName(name) {
 // One JSON document per direction, terminated by a half-close. The server
 // prefixes its reply with a fixed 64-byte hex nonce to start the exchange.
 async function receive(socket, limit, onNonce) {
+  const revive = onNonce ? decode : undefined;
   const frame = Buffer.allocUnsafe(limit);
   let used = 0;
   for await (const chunk of socket.iterator({ destroyOnReturn: false })) {
@@ -48,7 +49,9 @@ async function receive(socket, limit, onNonce) {
     }
   }
   requireValid(!onNonce && used > 0);
-  return frame.subarray(0, used);
+  const args = JSON.parse(frame.toString("utf8", 0, used), revive);
+  requireValid(Array.isArray(args) && frame.subarray(0, used).equals(Buffer.from(JSON.stringify(args, encode))));
+  return args;
 }
 
 function deadline(socket) {
@@ -57,11 +60,9 @@ function deadline(socket) {
   socket.once("close", () => clearTimeout(timer));
 }
 
-function dispatch(session, frame) {
-  const args = JSON.parse(frame.toString());
-  requireValid(Array.isArray(args) && args.length === 5 && frame.equals(Buffer.from(JSON.stringify(args))));
+function dispatch(session, args) {
   const [op, name, pin, key, proof] = args;
-  requireValid(op === "read");
+  requireValid(op === "read" && args.length === 5);
   validName(name);
   const credentials = { key: binary(key, 32), proof: binary(proof, 167) };
   return session.read(credentials, name, pin === null ? undefined : binary(pin, 32));
@@ -85,8 +86,7 @@ export async function listen(host, path) {
     try {
       const session = host.session();
       socket.write(session.nonce);
-      const frame = await receive(socket, requestLimit);
-      const result = dispatch(session, frame);
+      const result = dispatch(session, await receive(socket, requestLimit));
       const reply = Buffer.from(JSON.stringify(["ok", result], encode));
       requireValid(reply.length <= replyLimit);
       socket.end(reply);
@@ -101,26 +101,26 @@ export async function listen(host, path) {
 }
 
 export function client(path) {
+  async function exchange(name, request) {
+    validName(name);
+    const socket = createConnection({ path: privatePath(path), allowHalfOpen: true });
+    deadline(socket);
+    try {
+      const result = await receive(socket, replyLimit, nonce => socket.end(JSON.stringify(request(nonce))));
+      if (result.length !== 2 || result[0] !== "ok") throw new Error("refused");
+      return result[1];
+    } finally {
+      socket.destroy();
+    }
+  }
+
   return {
     async read(signer, name, pin) {
-      validName(name);
-      requireValid(pin === undefined || (pin instanceof Uint8Array && pin.length === 32));
-      const requested = pin && new Uint8Array(pin);
-      const socket = createConnection({ path: privatePath(path), allowHalfOpen: true });
-      deadline(socket);
-      try {
-        const reply = await receive(socket, replyLimit, nonce => {
-          const { proof } = signed(signer, challenge(nonce, "read", name, requested));
-          const args = ["read", name, requested ? hex(requested) : null, hex(signer.key), hex(proof)];
-          socket.end(JSON.stringify(args));
-        });
-        const result = JSON.parse(reply.toString(), decode);
-        if (!Array.isArray(result) || result.length !== 2 || result[0] !== "ok") throw new Error("refused");
-        requireValid(reply.equals(Buffer.from(JSON.stringify(result, encode))));
-        return result[1];
-      } finally {
-        socket.destroy();
-      }
+      const requested = readPin(pin);
+      return exchange(name, nonce => {
+        const { proof } = signed(signer, challenge(nonce, "read", name, requested));
+        return ["read", name, requested ? hex(requested) : null, hex(signer.key), hex(proof)];
+      });
     },
   };
 }
