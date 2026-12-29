@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { lstatSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { challenge, readPin, signed } from "./authority.js";
+import { batch, challenge, readPin, signed } from "./authority.js";
 
 const requestLimit = 320 * 1024;
 const replyLimit = 1024 * 1024;
@@ -61,11 +61,17 @@ function deadline(socket) {
 }
 
 function dispatch(session, args) {
-  const [op, name, pin, key, proof] = args;
-  requireValid(op === "read" && args.length === 5);
+  const [op, name, pin, key, proof, items] = args;
   validName(name);
   const credentials = { key: binary(key, 32), proof: binary(proof, 167) };
-  return session.read(credentials, name, pin === null ? undefined : binary(pin, 32));
+  const revision = pin === null ? null : binary(pin, 32);
+  if (op === "read" && args.length === 5) return session.read(credentials, name, revision ?? undefined);
+  requireValid(op === "write" && args.length === 6 && Array.isArray(items));
+  const claims = items.map(pair => {
+    requireValid(Array.isArray(pair) && pair.length === 2);
+    return { bytes: binary(pair[0]), proof: binary(pair[1], 167) };
+  });
+  return session.write(credentials, name, revision, claims);
 }
 
 function encode(_key, value) {
@@ -101,12 +107,19 @@ export async function listen(host, path) {
 }
 
 export function client(path) {
-  async function exchange(name, request) {
+  async function exchange(signer, op, name, revision, claims) {
     validName(name);
     const socket = createConnection({ path: privatePath(path), allowHalfOpen: true });
     deadline(socket);
     try {
-      const result = await receive(socket, replyLimit, nonce => socket.end(JSON.stringify(request(nonce))));
+      const result = await receive(socket, replyLimit, nonce => {
+        const { proof } = signed(signer, challenge(nonce, op, name, revision, claims));
+        const args = [op, name, revision ? hex(revision) : null, hex(signer.key), hex(proof)];
+        if (claims) args.push(claims.map(item => [hex(item.bytes), hex(item.proof)]));
+        const frame = Buffer.from(JSON.stringify(args));
+        requireValid(frame.length <= requestLimit);
+        socket.end(frame);
+      });
       if (result.length !== 2 || result[0] !== "ok") throw new Error("refused");
       return result[1];
     } finally {
@@ -116,11 +129,11 @@ export function client(path) {
 
   return {
     async read(signer, name, pin) {
-      const requested = readPin(pin);
-      return exchange(name, nonce => {
-        const { proof } = signed(signer, challenge(nonce, "read", name, requested));
-        return ["read", name, requested ? hex(requested) : null, hex(signer.key), hex(proof)];
-      });
+      return exchange(signer, "read", name, readPin(pin));
+    },
+    async write(signer, name, expectedHead, items) {
+      const { expected, claims } = batch(expectedHead, items);
+      return exchange(signer, "write", name, expected, claims);
     },
   };
 }

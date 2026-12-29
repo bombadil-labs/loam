@@ -94,6 +94,20 @@ function* history(store) {
   }
 }
 
+export function batch(expectedHead, items) {
+  const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
+  const count = Array.isArray(items) ? items.length : 0;
+  if (!Number.isSafeInteger(count) || count < 1 || count > 32) throw new Error("invalid batch size");
+  const claims = [];
+  let remaining = 128 * 1024;
+  for (let i = 0; i < count; i++) {
+    const claim = verified(items[i], remaining);
+    remaining -= claim.bytes.length + claim.proof.length;
+    claims.push(claim);
+  }
+  return { expected, claims };
+}
+
 export function challenge(nonce, action, name, expected, claims = []) {
   const pointers = [
     { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
@@ -174,6 +188,16 @@ export function authority(store, program) {
     };
   }
 
+  function writer(authenticate) {
+    return (credentials, name, expectedHead, items) => {
+      const { expected, claims } = batch(expectedHead, items);
+      const actor = authenticate(credentials, "write", name, expected, claims);
+      const container = authorize(actor, "write", name, claims);
+      const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
+      return checked(store.importItems(container, members, undefined, expected));
+    };
+  }
+
   // One fresh challenge per connection. No authorization survives the round trip.
   function session() {
     const nonce = hex(randomBytes(32));
@@ -185,7 +209,7 @@ export function authority(store, program) {
       return verified({ bytes, proof }).signer;
     }
     const limits = { ...DEFAULT_LIMITS, candidates: 2048, suppliedOctets: 2 ** 20 };
-    return { nonce, read: reader(actor, limits) };
+    return { nonce, read: reader(actor, limits), write: writer(actor) };
   }
 
   return {
@@ -202,21 +226,6 @@ export function authority(store, program) {
       plan = next;
     },
     read: reader(localActor),
-    write(signer, name, expectedHead, items) {
-      const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
-      const count = Array.isArray(items) ? items.length : 0;
-      if (!Number.isSafeInteger(count) || count < 1 || count > 32) throw new Error("invalid batch size");
-      const claims = [];
-      let remaining = 128 * 1024;
-      for (let i = 0; i < count; i++) {
-        const claim = verified(items[i], remaining);
-        remaining -= claim.bytes.length + claim.proof.length;
-        claims.push(claim);
-      }
-      const actor = localActor(signer, "write", name, expected, claims);
-      const container = authorize(actor, "write", name, claims);
-      const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
-      return checked(store.importItems(container, members, undefined, expected));
-    },
+    write: writer(localActor),
   };
 }
