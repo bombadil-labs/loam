@@ -60,6 +60,18 @@ print an experimental SQLite warning.
   keys stay with their owners. Your application decides what the records
   mean, which changes need review and what to display.
 
+### Keeping existing revision pins
+
+By default, Loam uses `data` and the container name as the storage coordinates.
+To keep an existing store’s pins, pass `authority(store, program, { containers })`
+with a `Map` from logical names to the original `{ source, boundary }` byte pairs.
+Use two nonempty `Uint8Array` values per pair. Loam rejects duplicate pairs
+and reserves the pair used by `governance()`. It copies the map and bytes
+at startup. Only listed names are available, subject to the current program.
+
+Keep the same map alongside the initial program on every restart. The program
+pin does not cover the map. Verify the expected data heads before serving.
+
 ## Where it’s safe to experiment
 
 Use disposable data and a single writer on a trusted machine. The client

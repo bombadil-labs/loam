@@ -63,6 +63,36 @@ function root(program) {
 
 const hex = bytes => Buffer.from(bytes).toString("hex");
 
+export function isContainerName(name) {
+  return typeof name === "string" && name.isWellFormed() && name.length > 0 && Buffer.byteLength(name) <= 256;
+}
+
+function containerLookup(options) {
+  if (options === undefined) return dataContainer;
+  const containers = options?.containers;
+  if (!(containers instanceof Map)) throw new Error("invalid container map");
+
+  function copy(bytes) {
+    if (!(bytes instanceof Uint8Array) || !bytes.length) throw new Error("invalid coordinate");
+    return new Uint8Array(bytes);
+  }
+  const id = ({ source, boundary }) => `${hex(source)}:${hex(boundary)}`;
+  const reserved = new Set([id(governance())]);
+  const bindings = new Map();
+  for (const [name, pair] of containers) {
+    if (!isContainerName(name)) throw new Error("invalid container name");
+    const coordinate = { source: copy(pair?.source), boundary: copy(pair?.boundary) };
+    const key = id(coordinate);
+    if (reserved.has(key)) throw new Error("duplicate or reserved coordinate");
+    reserved.add(key);
+    bindings.set(name, coordinate);
+  }
+  return name => {
+    if (!bindings.has(name)) throw new Error("unbound container");
+    return bindings.get(name);
+  };
+}
+
 function copyRevision(bytes, label) {
   if (!(bytes instanceof Uint8Array && bytes.length === 32)) throw new Error(`invalid ${label}`);
   return new Uint8Array(bytes);
@@ -129,7 +159,8 @@ function localActor(signer, ...args) {
 }
 
 // A single writer owns the store. Only accepted amendments advance this head.
-export function authority(store, program) {
+export function authority(store, program, options) {
+  const lookup = containerLookup(options);
   let plan = root(program);
   let revision = null;
 
@@ -173,7 +204,7 @@ export function authority(store, program) {
     // Finish caller callbacks before consulting the governing head.
     checkHead();
     enforce(actor, action, name);
-    return dataContainer(name);
+    return lookup(name);
   }
 
   function reader(authenticate, limits) {

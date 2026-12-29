@@ -224,6 +224,62 @@ const withdraw = (signer, item) => signed(signer, [
   { role: "negates", context: null, target: { kind: "ref", address: item.ref } },
 ]);
 
+test("bound coordinates preserve original pins through a signed correction and restart", t => {
+  const { store, reopen, initial, a, b, host } = fixture(t);
+  const reference = fixture(t).store;
+  const location = () => ({ source: Buffer.from("field"), boundary: Uint8Array.of(0, 255) });
+  const containers = new Map([["left", location()]]);
+  const bound = authority(store, initial, { containers });
+  assert.equal(bound.parent, host.parent);
+  containers.get("left").source.fill(0);
+  containers.get("left").boundary.fill(0);
+  containers.clear();
+
+  const original = note(a, "old");
+  const change = [withdraw(a, original), note(a, "new")];
+  const append = (items, expected) => reference.importItems(location(),
+    items.flatMap(item => [item.bytes, item.proof]), undefined, expected);
+  const first = append([original], null);
+  const second = append(change, first.revision);
+  assert.deepEqual(bound.write(a, "left", null, [original]), first);
+  assert.throws(() => bound.write(b, "left", first.revision, [note(b, "extra")]), /denied/);
+  assert.deepEqual(bound.write(a, "left", first.revision, change), second);
+  assert.equal(store.head(dataContainer("left")), null);
+
+  const recovered = authority(reopen(), initial, { containers: new Map([["left", location()]]) });
+  assert.deepEqual(recovered.read(b, "left", first.revision).standing.map(row => row.ref), [original.ref]);
+  const latest = recovered.read(b, "left");
+  assert.deepEqual(latest.revision, second.revision);
+  assert.deepEqual(new Set(latest.standing.map(row => row.ref)), new Set(change.map(item => item.ref)));
+});
+
+test("a configured map never falls back to default coordinates", t => {
+  const { store, host, initial, b } = fixture(t);
+  const { revision } = host.write(b, "right", null, [note(b, "existing")]);
+  const containers = new Map([["left", dataContainer("left")]]);
+  const bound = authority(store, initial, { containers });
+  containers.set("right", dataContainer("right"));
+  assert.throws(() => bound.read(b, "right"), /unbound/);
+  assert.throws(() => bound.read(b, "right", revision), /unbound/);
+  assert.throws(() => bound.write(b, "right", revision, [note(b, "extra")]), /unbound/);
+});
+
+test("bindings reject invalid names, malformed coordinates, aliases and governance", t => {
+  const { store, initial } = fixture(t);
+  const bind = entries => authority(store, initial, { containers: new Map(entries) });
+  const pair = dataContainer("left");
+  assert.throws(() => authority(store, initial, { containers: {} }), /invalid container map/);
+  for (const name of [undefined, 1, "", "\ud800", "é".repeat(129)]) {
+    assert.throws(() => bind([[name, pair]]), /invalid container name/);
+  }
+  for (const value of [undefined, "", [1], new Uint8Array()]) {
+    assert.throws(() => bind([["left", { ...pair, source: value }]]), /invalid coordinate/);
+    assert.throws(() => bind([["left", { ...pair, boundary: value }]]), /invalid coordinate/);
+  }
+  assert.throws(() => bind([["left", pair], ["right", structuredClone(pair)]]), /duplicate/);
+  assert.throws(() => bind([["left", structuredClone(governance())]]), /reserved/);
+});
+
 test("private withdrawals leave the other owner's shared answer and evidence unchanged", t => {
   const { store, owners, a, b } = fixture(t);
   assert.throws(() => policy(owners, { privateOwners: { left: a.key } }), /ambiguous/);
