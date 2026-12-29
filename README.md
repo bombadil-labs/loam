@@ -19,7 +19,7 @@ longer opens the notebook.
 
 ## Try it locally
 
-This is the **v2 preview**. Use Node.js 24, npm and Git on Linux.
+This is the **v2 preview**. Use the latest Node.js 24.x release, npm and Git on Linux.
 Run from source. The example creates disposable keys, a temporary
 SQLite database and a private Unix socket, then cleans up.
 

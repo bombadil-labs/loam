@@ -85,7 +85,7 @@
     <div class="intro">
       <p class="label">02 &nbsp; / &nbsp; Quickstart</p>
       <h2>Run the field notes</h2>
-      <p>Use Node.js 24, npm and Git on Linux. The example creates temporary keys, a SQLite file and a private Unix socket. It removes them when it finishes.</p>
+      <p>Use the latest Node.js 24.x release, npm and Git on Linux. The example creates temporary keys, a SQLite file and a private Unix socket. It removes them when it finishes.</p>
     </div>
     <div class="snippet">
       <div><span>Terminal</span><button type="button" aria-live="polite" hidden>Copy commands</button></div>
@@ -141,7 +141,7 @@ const host = authority(store, initial);</code></pre>
     </dl>
     <h3>Socket limits</h3>
     <p>Use a socket path up to 100 UTF-8 bytes and container names up to 256 bytes. The host takes eight simultaneous connections, one request each. A five-second I/O deadline covers the exchange, including signing. It cannot interrupt synchronous computation.</p>
-    <p>Requests are limited to 320 KiB and replies to 1 MiB. Reads return a whole answer or fail. An unavailable answer and an empty notebook are different results. A socket read also has a budget of 2,048 candidates and 1 MiB of supplied evidence. Refusals omit private details, so the example checks the reason on the host.</p>
+    <p>Requests are limited to 320 KiB and replies to 1 MiB. The host can read and encode a much larger result before checking the reply size. Keep containers small. An oversized answer fails as a whole. A refusal does not mean the notebook is empty. The socket omits the reason, so the example checks it on the host.</p>
     <h3>Moving a notebook</h3>
     <p>Keep the signed bodies and proofs together. Changing the container’s source or boundary can change its revision identifiers even when the statements match. Record a mapping from old pins to new ones and compare the answers at each revision before switching readers.</p>
     <div class="limits">
