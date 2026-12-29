@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { lstatSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { dirname, isAbsolute, resolve } from "node:path";
-import { batch, challenge, readPin, signed } from "./authority.js";
+import { batch, challenge, isContainerName, readPin, signed } from "./authority.js";
 
 const requestLimit = 320 * 1024;
 const replyLimit = 1024 * 1024;
@@ -25,10 +25,6 @@ function binary(text, size) {
   const bytes = Buffer.from(text, "hex");
   requireValid(hex(bytes) === text);
   return new Uint8Array(bytes);
-}
-
-function validName(name) {
-  requireValid(typeof name === "string" && name.isWellFormed() && name.length && Buffer.byteLength(name) <= 256);
 }
 
 // One JSON document per direction, terminated by a half-close. The server
@@ -62,7 +58,7 @@ function deadline(socket) {
 
 function dispatch(session, args) {
   const [op, name, pin, key, proof, items] = args;
-  validName(name);
+  requireValid(isContainerName(name));
   const credentials = { key: binary(key, 32), proof: binary(proof, 167) };
   const revision = pin === null ? null : binary(pin, 32);
   if (op === "read" && args.length === 5) return session.read(credentials, name, revision ?? undefined);
@@ -108,7 +104,7 @@ export async function listen(host, path) {
 
 export function client(path) {
   async function exchange(signer, op, name, revision, claims) {
-    validName(name);
+    requireValid(isContainerName(name));
     const socket = createConnection({ path: privatePath(path), allowHalfOpen: true });
     deadline(socket);
     try {
