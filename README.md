@@ -2,7 +2,7 @@
 
 Loam will host multi-tenant databases on
 [Rhizomatic generation 2](https://github.com/bombadil-labs/rhizomatic).
-This branch is a design starting point. [Loam v1](https://github.com/bombadil-labs/loam/tree/loam1-final)
+This branch starts with a local experiment. [Loam v1](https://github.com/bombadil-labs/loam/tree/loam1-final)
 remains available for reference.
 
 ## What does the host have to do?
@@ -36,6 +36,29 @@ Compare the program's decisions with the application's existing access rules.
   answer and its supporting evidence must neither change nor reveal the item.
 
 Stop if the host has to duplicate a policy rule to pass these tests.
+
+### Run locally
+
+Use Node.js 24. Each test creates a temporary SQLite store and disposable
+keys. Node may print an experimental SQLite warning.
+
+```sh
+npm ci --ignore-scripts
+npm test
+```
+
+The first test models the shared application's owner boundary. Application
+approvals remain outside this experiment. The operator supplies a trusted
+program with the owner keys and container names embedded in its bytes.
+The program filters a single request. Loam requires the exact request back
+before touching the container. A second program restricts reads to the
+owner, with the same host, keys and data.
+
+The local caller signs a fresh challenge naming the action, container and,
+for writes, the item Ref. Loam also verifies the item's author. Only the
+host holds the store handle in this model. The tests assume one synchronous
+writer and trusted storage. There is no atomic check across a policy head
+and a separate data head. Amendments and recovery are still to come.
 
 ## What follows
 
