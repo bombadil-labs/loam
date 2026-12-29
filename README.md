@@ -2,6 +2,10 @@
 
 Beneath everything that grows, there is ground.
 
+> **Looking for Loam v2?** Try the [interactive field guide](https://bombadil-labs.github.io/loam/v2/)
+> or [run the local preview](https://github.com/bombadil-labs/loam/tree/v2).
+> This page describes v1.
+
 Loam is a general database built on [rhizomatic](https://github.com/bombadil-labs/rhizomatic) — a
 portable format for signed, content-addressed deltas whose merge is union: order-blind,
 idempotent, conflict-free. Rhizomatic is the format and the reactive core; Loam is the wrapper
