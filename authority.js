@@ -66,17 +66,42 @@ function root(program) {
 
 const hex = bytes => Buffer.from(bytes).toString("hex");
 
+// Require one new standing amendment with author proof at each revision.
+// A later signature cannot make an earlier unsigned amendment acceptable.
+function* history(store) {
+  const container = governance();
+  const count = store.head(container)?.rev ?? 0;
+  const seen = new Set();
+  for (let rev = 1; rev <= count; rev++) {
+    const at = store.revision(container, rev);
+    if (!at) throw new Error("missing governance revision");
+    const scope = { store, container, revision: at.revision };
+    const { standing, existing } = checked(storeStanding({ ...scope, all: true }));
+    const added = standing.filter(row => !seen.has(hex(row.ref)));
+    if (existing.length !== rev || standing.length !== rev || added.length !== 1) {
+      throw new Error("invalid governance history");
+    }
+    const [change] = added;
+    const refs = [change.ref];
+    const { signed } = checked(storeStanding({ ...scope, refs, checkSigned: refs }));
+    if (!signed.has(hex(change.ref))) throw new Error("unsigned amendment");
+    seen.add(hex(change.ref));
+    yield { change, revision: at.revision };
+  }
+}
+
 // A single writer owns the store. Only accepted amendments advance this head.
 export function authority(store, program) {
   let plan = root(program);
   let revision = null;
 
+  const parent = () => `${hex(programPin(plan))}@${revision ? hex(revision) : "initial"}`;
+
   function current() {
     const observed = store.head(governance())?.revision ?? null;
     if (!isDeepStrictEqual(observed, revision)) throw new Error("unknown governance head");
-    return `${hex(programPin(plan))}@${revision ? hex(revision) : "initial"}`;
+    return parent();
   }
-  current();
 
   function enforce(actor, action, name) {
     const { value } = checked(makeValue(requests, [[
@@ -89,6 +114,21 @@ export function authority(store, program) {
     const answer = runResult(run, 0).value;
     if (checked(compareValues(answer, value)).order !== "equal") throw new Error("denied");
   }
+
+  function successor({ author, pointers, ref }) {
+    const candidate = pointers[1]?.target.contents;
+    if (!candidate) throw new Error("missing program");
+    const expected = assertion(author, replacement(parent(), candidate));
+    if (!isDeepStrictEqual(ref, expected.ref)) throw new Error("invalid amendment or stale parent");
+    enforce(author, "amend", "root");
+    return root(candidate);
+  }
+
+  for (const step of history(store)) {
+    plan = successor(step.change);
+    revision = step.revision;
+  }
+  current();
 
   function authorize(signer, action, name, claim) {
     const challenge = [
@@ -112,15 +152,10 @@ export function authority(store, program) {
     amend(item) {
       const bytes = Uint8Array.from(item.bytes);
       const proof = Uint8Array.from(item.proof);
-      const { signer, ref } = author(bytes, proof);
-      const { body } = checked(decodeAssertion(bytes));
-      const candidate = body.pointers[1]?.target.contents;
-      if (!candidate) throw new Error("missing program");
-      const expected = assertion(signer, replacement(current(), candidate));
-      if (!isDeepStrictEqual(ref, expected.ref)) throw new Error("invalid amendment or stale parent");
-
-      enforce(signer, "amend", "root");
-      const next = root(candidate);
+      author(bytes, proof);
+      const { body, ref } = checked(decodeAssertion(bytes));
+      current();
+      const next = successor({ ...body, ref });
       const result = checked(store.importItems(governance(), [bytes, proof], undefined, revision));
       revision = result.revision;
       plan = next;

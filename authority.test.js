@@ -16,7 +16,13 @@ const note = (signer, value) => signed(signer, [
 
 function fixture(t, ...otherAdmins) {
   const dir = mkdtempSync(join(tmpdir(), "loam-"));
-  const store = localStore(join(dir, "local.sqlite"));
+  const path = join(dir, "local.sqlite");
+  let store = localStore(path);
+  function reopen() {
+    store.close();
+    store = localStore(path, { create: false });
+    return store;
+  }
   t.after(() => {
     store.close();
     rmSync(dir, { recursive: true, force: true });
@@ -26,7 +32,7 @@ function fixture(t, ...otherAdmins) {
   const initial = policy(owners, { administrators: [admin.key, ...otherAdmins] });
   const host = authority(store, initial);
   const heads = () => [dataContainer("left"), dataContainer("right"), governance()].map(store.head);
-  return { store, host, heads, owners, a, b, admin, initial };
+  return { store, reopen, host, heads, owners, a, b, admin, initial };
 }
 
 test("each owner writes their own container and reads both", t => {
@@ -152,4 +158,63 @@ test("a revocation committed between decision and governance import wins", t => 
   assert.throws(() => interrupted.amend(pending), /head-changed/);
   assert.equal(heads()[2].rev, 1);
   assert.throws(() => host.amend(amendment(admin, host.parent, initial)), /denied/);
+});
+
+test("restart replays permissions from the initial pin and keeps the exact parent", t => {
+  const { reopen, host, heads, owners, initial, a, b, admin } = fixture(t);
+  const original = host.parent;
+  host.write(a, "left", note(a, "one"));
+  const restricted = policy(owners, { sharedReads: false, administrators: [b.key] });
+  const first = amendment(admin, original, restricted);
+  host.amend(first);
+  const parent = host.parent;
+  const allowed = host.read(a, "left");
+  assert.throws(() => host.read(b, "left"), /denied/);
+  const before = heads();
+
+  const store = reopen();
+  assert.throws(() => authority(store, restricted), /stale parent/);
+  const recovered = authority(store, initial);
+  assert.equal(recovered.parent, parent);
+  assert.deepEqual(recovered.read(a, "left"), allowed);
+  assert.throws(() => recovered.read(b, "left"), /denied/);
+  assert.throws(() => recovered.amend(amendment(admin, parent, initial)), /denied/);
+  assert.deepEqual(heads(), before);
+
+  // Restoring the original program also restores its admin, but not its parent.
+  recovered.amend(amendment(b, parent, initial));
+  const restored = recovered.parent;
+  assert.notEqual(restored, original);
+  const again = authority(reopen(), initial);
+  assert.equal(again.parent, restored);
+  assert.deepEqual(again.read(b, "left"), allowed);
+  assert.throws(() => again.amend(first), /stale parent/);
+  assert.equal(again.parent, restored);
+  again.amend(amendment(admin, restored, restricted));
+  assert.equal(heads()[2].rev, 3);
+});
+
+test("replay checks authorization under the predecessor even for a signed stored proposal", t => {
+  const { store, host, initial, a } = fixture(t);
+  const next = policy({ left: a.key, right: a.key }, { administrators: [a.key] });
+  const item = amendment(a, host.parent, next);
+  assert.ok(store.importItems(governance(), [item.bytes, item.proof]).ok);
+  assert.throws(() => authority(store, initial), /denied/);
+});
+
+test("a proof added later cannot authorize an unsigned governance revision", t => {
+  const { store, host, initial, admin } = fixture(t);
+  const item = amendment(admin, host.parent, initial);
+  assert.ok(store.importItems(governance(), [item.bytes]).ok);
+  assert.ok(store.importItems(governance(), [item.proof]).ok);
+  assert.throws(() => authority(store, initial), /unsigned amendment/);
+});
+
+test("replay refuses two competing amendments in a single revision", t => {
+  const { store, host, initial, owners, admin } = fixture(t);
+  const left = amendment(admin, host.parent, policy(owners));
+  const right = amendment(admin, host.parent, initial);
+  const items = [left.bytes, left.proof, right.bytes, right.proof];
+  assert.ok(store.importItems(governance(), items).ok);
+  assert.throws(() => authority(store, initial), /invalid governance history/);
 });

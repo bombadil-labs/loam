@@ -69,7 +69,17 @@ with its expected head. Data operations check that head after signing.
 An unknown head stops the host. A revoked administrator cannot deliver
 an old amendment or sign a new one against the current parent. If revocation
 lands after a decision but before its governance import, the expected-head
-check rejects the losing import. Recovery is still to come.
+check rejects the losing import.
+
+Reopening with the operator's initial program replays governance in revision
+order. Each revision must add one amendment with its author proof already
+present. Live adoption and replay use the same parent and permission checks.
+Restoring the original program leaves its new governance revision in force.
+
+Replay scans each revision in full, so work grows quadratically with the
+number of amendments. It assumes complete, trusted local history. Without
+an independent checkpoint, a valid older copy of the store can go unnoticed.
+Replay covers governance only. It does not audit historical data writes.
 
 ## What follows
 
