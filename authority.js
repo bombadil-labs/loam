@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { randomBytes } from "node:crypto";
 import {
-  GENERATION, PROFILE, checkProgram, decodeAssertion, encodeAssertion, makeValue,
+  DEFAULT_LIMITS, GENERATION, PROFILE, checkProgram, decodeAssertion, encodeAssertion, makeValue,
   programInterface, programPin, runProgramObserved, runResult, signAssertion, verifyProof,
 } from "rhizomatic/algebra";
 import { sha256 } from "rhizomatic/assertion";
@@ -92,6 +92,26 @@ function* history(store) {
   }
 }
 
+export function challenge(nonce, action, name, expected, claims = []) {
+  const challenge = [
+    { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
+    { role: "nonce", context: null, target: { kind: "text", value: nonce } },
+  ];
+  if (expected !== undefined) {
+    const value = expected === null ? "initial" : hex(expected);
+    challenge.push({ role: "revision", context: null, target: { kind: "text", value } });
+  }
+  for (const { ref, proof } of claims) {
+    challenge.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
+  }
+  return challenge;
+}
+
+function localActor(signer, ...args) {
+  const pointers = challenge(randomBytes(32).toString("hex"), ...args);
+  return verified(signed(signer, pointers)).signer;
+}
+
 // A single writer owns the store. Only accepted amendments advance this head.
 export function authority(store, program) {
   let plan = root(program);
@@ -131,19 +151,7 @@ export function authority(store, program) {
   }
   checkHead();
 
-  function authorize(signer, action, name, expected, claims = []) {
-    const challenge = [
-      { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
-      { role: "nonce", context: null, target: { kind: "text", value: randomBytes(32).toString("hex") } },
-    ];
-    if (expected !== undefined) {
-      const value = expected === null ? "initial" : hex(expected);
-      challenge.push({ role: "revision", context: null, target: { kind: "text", value } });
-    }
-    for (const { ref, proof } of claims) {
-      challenge.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
-    }
-    const { signer: actor } = verified(signed(signer, challenge));
+  function authorize(actor, action, name, claims = []) {
     if (claims.some(claim => !isDeepStrictEqual(actor, claim.signer))) throw new Error("wrong author");
 
     // Finish caller callbacks before consulting the governing head.
@@ -152,7 +160,36 @@ export function authority(store, program) {
     return dataContainer(name);
   }
 
+  function read(actor, name, requested, limits) {
+    const container = authorize(actor, "read", name);
+    const revision = requested ?? store.head(container)?.revision;
+    if (!revision) return { revision: null, standing: [] };
+    const { standing } = checked(storeStanding({ store, container, revision, all: true, limits }));
+    return { revision, standing };
+  }
+
+  // One fresh challenge per connection. No authorization survives the round trip.
+  function session() {
+    const nonce = hex(randomBytes(32));
+    let used = false;
+    function actor({ key, proof }, ...args) {
+      if (used) throw new Error("spent challenge");
+      used = true;
+      const { bytes } = assertion(key, challenge(nonce, ...args));
+      return verified({ bytes, proof }).signer;
+    }
+    return {
+      nonce,
+      read(credentials, name, pin) {
+        const requested = pin === undefined ? undefined : copyRevision(pin, "data revision");
+        const reader = actor(credentials, "read", name, requested);
+        return read(reader, name, requested, { ...DEFAULT_LIMITS, candidates: 2048, suppliedOctets: 2 ** 20 });
+      },
+    };
+  }
+
   return {
+    session,
     get pin() { checkHead(); return programPin(plan); },
     get parent() { checkHead(); return parent(); },
     amend(item) {
@@ -166,11 +203,7 @@ export function authority(store, program) {
     },
     read(signer, name, pin) {
       const requested = pin === undefined ? undefined : copyRevision(pin, "data revision");
-      const container = authorize(signer, "read", name, requested);
-      const revision = requested ?? store.head(container)?.revision;
-      if (!revision) return { revision: null, standing: [] };
-      const { standing } = checked(storeStanding({ store, container, revision, all: true }));
-      return { revision, standing };
+      return read(localActor(signer, "read", name, requested), name, requested);
     },
     write(signer, name, expectedHead, items) {
       const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
@@ -183,7 +216,8 @@ export function authority(store, program) {
         remaining -= claim.bytes.length + claim.proof.length;
         claims.push(claim);
       }
-      const container = authorize(signer, "write", name, expected, claims);
+      const actor = localActor(signer, "write", name, expected, claims);
+      const container = authorize(actor, "write", name, claims);
       const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
       return checked(store.importItems(container, members, undefined, expected));
     },
