@@ -7,7 +7,7 @@ import {
 import { programImportCount } from "rhizomatic/program";
 import { storeStanding } from "rhizomatic/store";
 import { compareValues } from "rhizomatic/value";
-import { requests } from "./policy.js";
+import { requests, rootInterface } from "./policy.js";
 
 function checked(result) {
   if (!result.ok) throw new Error(result.reason);
@@ -26,19 +26,18 @@ export function signed(signer, pointers) {
   return { bytes, ref, proof: checked(signAssertion(bytes, "author", signer)).proof };
 }
 
-function author(bytes, proof) {
-  const verified = checked(verifyProof(bytes, proof));
-  if (!verified.supportsAuthor) throw new Error("author signature required");
-  return verified;
+// Snapshot caller-owned bytes once. Only the proof establishes the author and Ref.
+function verified(item) {
+  const bytes = Uint8Array.from(item.bytes);
+  const proof = Uint8Array.from(item.proof);
+  const { supportsAuthor, signer, ref } = checked(verifyProof(bytes, proof));
+  if (!supportsAuthor) throw new Error("author signature required");
+  return { bytes, proof, signer, ref };
 }
 
-export function dataContainer(name) {
-  return { source: Buffer.from("data"), boundary: Buffer.from(name) };
-}
-
-export function governance() {
-  return { source: Buffer.from("loam"), boundary: Buffer.from("root") };
-}
+const container = (source, name) => ({ source: Buffer.from(source), boundary: Buffer.from(name) });
+export const dataContainer = name => container("data", name);
+export const governance = () => container("loam", "root");
 
 function replacement(parent, program) {
   return [
@@ -53,12 +52,7 @@ export function amendment(signer, parent, program) {
 
 function root(program) {
   const { plan } = checked(checkProgram(program));
-  const expected = {
-    parameters: [{ name: "request", kind: "relation", type: requests }],
-    slots: [],
-    outputs: [{ name: "allow", type: requests }],
-  };
-  if (programImportCount(plan) || !isDeepStrictEqual(programInterface(plan), expected)) {
+  if (programImportCount(plan) || !isDeepStrictEqual(programInterface(plan), rootInterface)) {
     throw new Error("incompatible root");
   }
   return plan;
@@ -97,10 +91,9 @@ export function authority(store, program) {
 
   const parent = () => `${hex(programPin(plan))}@${revision ? hex(revision) : "initial"}`;
 
-  function current() {
+  function checkHead() {
     const observed = store.head(governance())?.revision ?? null;
     if (!isDeepStrictEqual(observed, revision)) throw new Error("unknown governance head");
-    return parent();
   }
 
   function enforce(actor, action, name) {
@@ -128,7 +121,7 @@ export function authority(store, program) {
     plan = successor(step.change);
     revision = step.revision;
   }
-  current();
+  checkHead();
 
   function authorize(signer, action, name, claim) {
     const challenge = [
@@ -136,25 +129,22 @@ export function authority(store, program) {
       { role: "nonce", context: null, target: { kind: "text", value: randomBytes(32).toString("hex") } },
     ];
     if (claim) challenge.push({ role: "item", context: null, target: { kind: "ref", address: claim.ref } });
-    const { bytes, proof } = signed(signer, challenge);
-    const { signer: actor } = author(bytes, proof);
+    const { signer: actor } = verified(signed(signer, challenge));
     if (claim && !Buffer.from(actor).equals(claim.signer)) throw new Error("wrong author");
 
     // Finish caller callbacks before consulting the governing head.
-    current();
+    checkHead();
     enforce(actor, action, name);
     return dataContainer(name);
   }
 
   return {
-    get pin() { current(); return programPin(plan); },
-    get parent() { return current(); },
+    get pin() { checkHead(); return programPin(plan); },
+    get parent() { checkHead(); return parent(); },
     amend(item) {
-      const bytes = Uint8Array.from(item.bytes);
-      const proof = Uint8Array.from(item.proof);
-      author(bytes, proof);
-      const { body, ref } = checked(decodeAssertion(bytes));
-      current();
+      const { bytes, proof, ref } = verified(item);
+      const { body } = checked(decodeAssertion(bytes));
+      checkHead();
       const next = successor({ ...body, ref });
       const result = checked(store.importItems(governance(), [bytes, proof], undefined, revision));
       revision = result.revision;
@@ -169,10 +159,9 @@ export function authority(store, program) {
       return { revision, standing };
     },
     write(signer, name, item) {
-      const bytes = Uint8Array.from(item.bytes);
-      const proof = Uint8Array.from(item.proof);
-      const container = authorize(signer, "write", name, author(bytes, proof));
-      return checked(store.importItems(container, [bytes, proof]));
+      const claim = verified(item);
+      const container = authorize(signer, "write", name, claim);
+      return checked(store.importItems(container, [claim.bytes, claim.proof]));
     },
   };
 }

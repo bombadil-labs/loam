@@ -15,29 +15,7 @@ Rhizomatic stores the deltas and evaluates programs. Loam authenticates
 callers, chooses which program governs a store and enforces its decisions.
 Applications own their vocabulary, approvals and interpretation of evidence.
 
-“Root” is the role Loam gives an ordinary program. The operator pins the
-initial program and trust anchors outside the store. Each amendment names
-the exact revision of the rules and grants it proposes to change.
-**The current root decides whether to adopt the next one.** Loam refuses
-if it cannot establish the current grants. It checks the parent and commits
-the decision atomically.
-
-## First experiment
-
-Use two owners, an administrator, disposable keys and one local store.
-Both owners can read both shared containers. Each writes only to their own.
-Compare the program's decisions with the application's existing access rules.
-
-- Try to grant yourself the other owner's write access. Refusal must leave
-  every head unchanged.
-- Revoke an administrator, then deliver their previously signed amendment.
-  It must fail. Replay from the initial pin must recover the same decisions.
-- Withdraw an item in a separate private container. The other owner's
-  answer and its supporting evidence must neither change nor reveal the item.
-
-Stop if the host has to duplicate a policy rule to pass these tests.
-
-### Run locally
+## Run the local experiment
 
 Use Node.js 24. Each test creates a temporary SQLite store and disposable
 keys. Node may print an experimental SQLite warning.
@@ -47,39 +25,44 @@ npm ci --ignore-scripts
 npm test
 ```
 
-The first test models the shared application's owner boundary. Application
-approvals remain outside this experiment. The operator supplies a trusted
-program with the owner keys and container names embedded in its bytes.
-The program filters a single request. Loam requires the exact request back
-before touching the container. A second program restricts reads to the
-owner, with the same host, keys and data.
+The tests model a shared application's access rules in one store. Both
+owners read both containers. Each signs and writes only their own. A second
+program restricts reads to the owner with the same host, keys and data.
+Application approvals stay outside Loam.
 
-The local caller signs a fresh challenge naming the action, container and,
-for writes, the item Ref. Loam also verifies the item's author. Only the
-host holds the store handle in this model. The tests assume one synchronous
-writer and trusted storage. There is no atomic check across a policy head
-and a separate data head.
+### How decisions work
 
-An amendment signs the complete replacement program and a parent of the
-form `programPin@governanceRevision` (or `programPin@initial`). Grants,
-including the administrator keys, are part of the program. The current
-program decides who may replace it in full. Loam checks the replacement's
-interface and imports the signed amendment into a dedicated container
-with its expected head. Data operations check that head after signing.
-An unknown head stops the host. A revoked administrator cannot deliver
-an old amendment or sign a new one against the current parent. If revocation
-lands after a decision but before its governance import, the expected-head
-check rejects the losing import.
+1. The operator pins an ordinary Rhizomatic program as the initial root.
+   Its bytes include the owner bindings and administrator keys.
+2. The local caller signs a fresh challenge naming the action, container
+   and, for writes, the item Ref. Loam verifies the item's author too.
+3. Loam checks the governance head after signing. The program filters
+   one request. Only an exact match lets Loam access the data container.
 
-Reopening with the operator's initial program replays governance in revision
-order. Each revision must add one amendment with its author proof already
-present. Live adoption and replay use the same parent and permission checks.
-Restoring the original program leaves its new governance revision in force.
+An amendment signs the whole replacement program and its parent,
+`programPin@governanceRevision` (or `programPin@initial`).
+**The current root decides who can replace it.** Loam checks the next
+program's interface and imports the amendment against the expected
+governance head. A self-grant must leave every head unchanged. Revocation
+defeats delayed delivery, a fresh signature by the revoked administrator
+and a competing amendment that loses the race to commit.
 
-Replay scans each revision in full, so work grows quadratically with the
-number of amendments. It assumes complete, trusted local history. Without
-an independent checkpoint, a valid older copy of the store can go unnoticed.
-Replay covers governance only. It does not audit historical data writes.
+Restart replays governance from the initial program in revision order.
+Each revision must add one amendment with its author proof already present.
+Replay uses the same parent and permission checks as live adoption.
+Restoring a previous program still gives it a new governance revision.
+
+### Limits and next test
+
+- One synchronous writer owns trusted storage. Data writes and governance
+  changes in separate containers have no joint atomic check.
+- Replay scans each revision in full. Work grows quadratically with the
+  number of amendments. It does not audit data writes or detect rollback
+  to a valid older store without an independent checkpoint.
+- Next, withdraw an item privately. The other owner's answer and its
+  supporting evidence must neither change nor reveal the private item.
+
+Stop if the host has to duplicate a policy rule to pass these tests.
 
 ## What follows
 
