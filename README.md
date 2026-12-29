@@ -72,6 +72,27 @@ at startup. Only listed names are available, subject to the current program.
 Keep the same map alongside the initial program on every restart. The program
 pin does not cover the map. Verify the expected data heads before serving.
 
+### Embedding in a trusted application
+
+`embedded(store, program, { containers, authenticate })` in [authority.js](authority.js)
+requires both options. The operator supplies a synchronous
+`authenticate(credential, action, name)` that returns a verified 32-byte actor
+key or throws. The application must bind the credential to the exact request,
+including the signed envelope, batch order and expected head. It handles
+approvals and recovery. Keep this privileged interface inside the application.
+
+- `read(credential, name, revision, refs?)` requires a 32-byte revision.
+  Omit `refs` for a full inventory or select 1–64 distinct 32-byte refs.
+  `{ existing, standing }` lists present refs (including withdrawn ones) and
+  standing rows. Missing refs are omitted. Incomplete reads and missing
+  author proofs for any present ref in scope fail the read.
+- `write(credential, name, expectedHead, items)` uses the same signed batches,
+  author checks and conditional import as the local host.
+
+Both operations enforce current policy. Full inventory takes two passes.
+Library limits apply per query. A small selection can still require many
+queries to resolve withdrawals.
+
 ## Where it’s safe to experiment
 
 Use disposable data and a single writer on a trusted machine. The client
