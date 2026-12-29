@@ -66,7 +66,10 @@ including the administrator keys, are part of the program. The current
 program decides who may replace it in full. Loam checks the replacement's
 interface and imports the signed amendment into a dedicated container
 with its expected head. Data operations check that head after signing.
-An unknown head stops the host. Recovery is still to come.
+An unknown head stops the host. A revoked administrator cannot deliver
+an old amendment or sign a new one against the current parent. If revocation
+lands after a decision but before its governance import, the expected-head
+check rejects the losing import. Recovery is still to come.
 
 ## What follows
 
