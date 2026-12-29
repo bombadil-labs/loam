@@ -14,7 +14,7 @@ const note = (signer, value) => signed(signer, [
   { role: "note", context: null, target: { kind: "text", value } },
 ]);
 
-function fixture(t) {
+function fixture(t, ...otherAdmins) {
   const dir = mkdtempSync(join(tmpdir(), "loam-"));
   const store = localStore(join(dir, "local.sqlite"));
   t.after(() => {
@@ -23,7 +23,7 @@ function fixture(t) {
   });
   const a = key(), b = key(), admin = key();
   const owners = { left: a.key, right: b.key };
-  const initial = policy(owners, { administrators: [admin.key] });
+  const initial = policy(owners, { administrators: [admin.key, ...otherAdmins] });
   const host = authority(store, initial);
   const heads = () => [dataContainer("left"), dataContainer("right"), governance()].map(store.head);
   return { store, host, heads, owners, a, b, admin, initial };
@@ -112,4 +112,44 @@ test("even an authorized signer cannot install an invalid program", t => {
   assert.throws(() => host.amend(invalid));
   assert.deepEqual(heads(), [null, null, null]);
   assert.equal(host.parent, parent);
+});
+
+test("revocation defeats both delayed delivery and a fresh signature on the new parent", t => {
+  const operator = key();
+  const { store, host, heads, owners, initial, admin, a, b } = fixture(t, operator.key);
+  const stale = authority(store, initial);
+  host.write(a, "left", note(a, "one"));
+  host.write(b, "right", note(b, "two"));
+  const proposed = policy({ left: a.key, right: a.key }, { administrators: [admin.key] });
+  const delayed = amendment(admin, host.parent, proposed);
+  const revoked = policy(owners, { administrators: [operator.key] });
+  host.amend(amendment(operator, host.parent, revoked));
+  const parent = host.parent;
+  const before = heads();
+
+  assert.throws(() => host.amend(delayed), /stale parent/);
+  assert.throws(() => host.amend(amendment(admin, parent, proposed)), /denied/);
+  assert.throws(() => stale.amend(delayed), /unknown governance head/);
+  assert.throws(() => stale.read(a, "left"), /unknown governance head/);
+  assert.throws(() => stale.write(a, "left", note(a, "extra")), /unknown governance head/);
+  assert.throws(() => host.write(a, "right", note(a, "extra")), /denied/);
+  assert.equal(host.parent, parent);
+  assert.deepEqual(heads(), before);
+});
+
+test("a revocation committed between decision and governance import wins", t => {
+  const { store, host, heads, owners, initial, admin } = fixture(t);
+  const revoke = amendment(admin, host.parent, policy(owners));
+  const pending = amendment(admin, host.parent, policy(owners, { sharedReads: false }));
+  const interrupted = authority({
+    head: store.head,
+    importItems(...args) {
+      host.amend(revoke);
+      return store.importItems(...args);
+    },
+  }, initial);
+
+  assert.throws(() => interrupted.amend(pending), /head-changed/);
+  assert.equal(heads()[2].rev, 1);
+  assert.throws(() => host.amend(amendment(admin, host.parent, initial)), /denied/);
 });
