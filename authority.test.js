@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { localSigner, signAssertion } from "rhizomatic/algebra";
+import { encodeRequest } from "rhizomatic/coverage";
 import { localStore } from "rhizomatic/store";
 import { amendment, authority, dataContainer, governance, signed } from "./authority.js";
 import { policy } from "./policy.js";
@@ -217,4 +218,55 @@ test("replay refuses two competing amendments in a single revision", t => {
   const items = [left.bytes, left.proof, right.bytes, right.proof];
   assert.ok(store.importItems(governance(), items).ok);
   assert.throws(() => authority(store, initial), /invalid governance history/);
+});
+
+const withdraw = (signer, item) => signed(signer, [
+  { role: "negates", context: null, target: { kind: "ref", address: item.ref } },
+]);
+
+test("private withdrawals leave the other owner's shared answer and evidence unchanged", t => {
+  const { store, owners, a, b } = fixture(t);
+  assert.throws(() => policy(owners, { privateOwners: { left: a.key } }), /ambiguous/);
+  const evidence = [];
+  const host = authority({
+    ...store,
+    query(requests, options) {
+      const answers = store.query(requests, options);
+      evidence.push({ requests: requests.map(encodeRequest), answers });
+      return answers;
+    },
+  }, policy(owners, { privateOwners: { draft: a.key } }));
+
+  function sharedView() {
+    evidence.length = 0;
+    const answers = [host.read(b, "left"), host.read(b, "right")];
+    assert.ok(evidence.length > 0);
+    return { answers, evidence: evidence.slice() };
+  }
+
+  const shared = note(a, "shared");
+  host.write(a, "left", shared);
+  host.write(b, "right", note(b, "sibling"));
+  const before = sharedView();
+  assert.deepEqual(before.answers[0].standing.map(row => row.ref), [shared.ref]);
+  assert.throws(() => host.read(b, "draft"), /denied/);
+
+  const secret = note(a, "private only");
+  host.write(a, "draft", shared);
+  host.write(a, "draft", secret);
+  assert.equal(host.read(a, "draft").standing.length, 2);
+  assert.deepEqual(sharedView(), before);
+
+  for (const item of [shared, secret]) {
+    const removal = withdraw(a, item);
+    host.write(a, "draft", removal);
+    const refs = host.read(a, "draft").standing.map(row => row.ref);
+    assert.ok(!refs.some(ref => Buffer.from(ref).equals(item.ref)));
+    assert.ok(refs.some(ref => Buffer.from(ref).equals(removal.ref)));
+    assert.deepEqual(sharedView(), before);
+  }
+  evidence.length = 0;
+  assert.throws(() => host.read(b, "draft"), /denied/);
+  assert.throws(() => host.write(b, "draft", note(b, "intrusion")), /denied/);
+  assert.deepEqual(evidence, []);
 });

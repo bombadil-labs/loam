@@ -8,17 +8,24 @@ export const rootInterface = {
 };
 
 // The operator pins these bytes, including the owner bindings.
-export function policy(owners, { sharedReads = true, administrators = [] } = {}) {
+export function policy(owners, { sharedReads = true, administrators = [], privateOwners = {} } = {}) {
+  const privateNames = Object.keys(privateOwners);
+  if (privateNames.some(name => Object.hasOwn(owners, name))) {
+    throw new Error("ambiguous container");
+  }
   const hex = key => Buffer.from(key).toString("hex");
-  const bindings = Object.entries(owners).map(([name, key]) => [name, hex(key)]);
+  const bindings = Object.entries({ ...owners, ...privateOwners }).map(([name, key]) => [name, hex(key)]);
   const actor = E.field(E.row, "actor");
   const container = E.field(E.row, "container");
   const action = name => E.eq(E.field(E.row, "action"), E.literal(T.text, name));
 
   const own = E.member(E.tuple(container, actor), E.literal(T.set(T.tuple(T.text, T.key)), bindings));
-  const member = E.member(actor, E.literal(T.set(T.key), [...new Set(bindings.map(([, key]) => key))]));
+  const member = E.member(actor, E.literal(T.set(T.key), [...new Set(Object.values(owners).map(hex))]));
   const shared = E.member(container, E.literal(T.set(T.text), Object.keys(owners)));
-  const read = E.and(action("read"), sharedReads ? E.and(member, shared) : own);
+  const sharedAccess = E.and(member, shared);
+  // Preserve the original program pin when there are no private containers.
+  const readable = privateNames.length ? E.or(own, sharedAccess) : sharedAccess;
+  const read = E.and(action("read"), sharedReads ? readable : own);
   const write = E.and(action("write"), own);
 
   const admins = E.literal(T.set(T.key), administrators.map(hex));

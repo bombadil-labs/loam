@@ -26,7 +26,7 @@ npm test
 ```
 
 The tests model a shared application's access rules in one store. Both
-owners read both containers. Each signs and writes only their own. A second
+owners read both shared containers. Each signs and writes only their own. A second
 program restricts reads to the owner with the same host, keys and data.
 Application approvals stay outside Loam.
 
@@ -52,15 +52,23 @@ Each revision must add one amendment with its author proof already present.
 Replay uses the same parent and permission checks as live adoption.
 Restoring a previous program still gives it a new governance revision.
 
-### Limits and next test
+### Private withdrawal
+
+The program can also grant access to a private container. The test writes
+the same signed item in shared and private containers, then adds a private
+item. Withdrawing each privately leaves the other owner's shared answers,
+encoded store requests and responses unchanged. The withdrawal itself
+remains visible to the private owner. Withdrawal does not erase history.
+
+### Limits
 
 - One synchronous writer owns trusted storage. Data writes and governance
   changes in separate containers have no joint atomic check.
 - Replay scans each revision in full. Work grows quadratically with the
   number of amendments. It does not audit data writes or detect rollback
   to a valid older store without an independent checkpoint.
-- Next, withdraw an item privately. The other owner's answer and its
-  supporting evidence must neither change nor reveal the private item.
+- The isolation test compares local query results and evidence. It does
+  not measure timing or resource use.
 
 Stop if the host has to duplicate a policy rule to pass these tests.
 
