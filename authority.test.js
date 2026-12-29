@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { localSigner, signAssertion } from "rhizomatic/algebra";
 import { localStore } from "rhizomatic/store";
-import { authority, dataContainer, signed } from "./authority.js";
+import { amendment, authority, dataContainer, governance, signed } from "./authority.js";
 import { policy } from "./policy.js";
 
 const key = () => localSigner(randomBytes(32));
@@ -23,9 +23,10 @@ function fixture(t) {
   });
   const a = key(), b = key(), admin = key();
   const owners = { left: a.key, right: b.key };
-  const host = authority(store, policy(owners));
-  const heads = () => ["left", "right"].map(name => store.head(dataContainer(name)));
-  return { store, host, heads, owners, a, b, admin };
+  const initial = policy(owners, { administrators: [admin.key] });
+  const host = authority(store, initial);
+  const heads = () => [dataContainer("left"), dataContainer("right"), governance()].map(store.head);
+  return { store, host, heads, owners, a, b, admin, initial };
 }
 
 test("each owner writes their own container and reads both", t => {
@@ -54,14 +55,61 @@ test("a valid body alone, a co-signature and a false caller key confer no access
   assert.throws(() => host.write(b, "left", item), /wrong author/);
   assert.throws(() => host.write(b, "right", { ...item, proof }), /author signature/);
   assert.throws(() => host.read({ key: a.key, sign: key().sign }, "left"));
-  assert.deepEqual(heads(), [null, null]);
+  assert.deepEqual(heads(), [null, null, null]);
 });
 
 test("changing only the pinned program makes reads owner-only", t => {
-  const { store, host, owners, a, b } = fixture(t);
+  const { store, host, owners, a, b, admin } = fixture(t);
   host.write(a, "left", note(a, "one"));
-  const restricted = authority(store, policy(owners, { sharedReads: false }));
+  const restricted = authority(store, policy(owners, { sharedReads: false, administrators: [admin.key] }));
   assert.notDeepEqual(host.pin, restricted.pin);
   assert.deepEqual(restricted.read(a, "left"), host.read(b, "left"));
   assert.throws(() => restricted.read(b, "left"), /denied/);
+});
+
+test("the current program decides a self-grant, even if the proposed program would allow it", t => {
+  const { host, heads, a, b, admin } = fixture(t);
+  host.write(a, "left", note(a, "one"));
+  host.write(b, "right", note(b, "two"));
+  const before = heads();
+  const parent = host.parent;
+  const takeover = policy({ left: a.key, right: a.key }, { administrators: [a.key] });
+  const extra = note(a, "extra");
+
+  assert.throws(() => host.amend(amendment(a, parent, takeover)), /denied/);
+  assert.throws(() => host.write(a, "right", extra), /denied/);
+  assert.equal(host.parent, parent);
+  assert.deepEqual(heads(), before);
+
+  // Same parent and proposed bytes, authorized by the current administrator.
+  host.amend(amendment(admin, parent, takeover));
+  assert.notEqual(host.parent, parent);
+  assert.deepEqual(heads().slice(0, 2), before.slice(0, 2));
+  assert.equal(heads()[2].rev, 1);
+  host.write(a, "right", extra);
+  assert.throws(() => host.write(b, "right", note(b, "extra")), /denied/);
+});
+
+test("an intervening amendment during signing governs the pending operation", t => {
+  const { host, heads, a, b, admin } = fixture(t);
+  const change = amendment(admin, host.parent, policy({ left: b.key, right: b.key }));
+  const signer = {
+    key: a.key,
+    sign(message) {
+      host.amend(change);
+      return a.sign(message);
+    },
+  };
+  assert.throws(() => host.write(signer, "left", note(a, "one")), /denied/);
+  assert.equal(heads()[0], null);
+  assert.equal(heads()[2].rev, 1);
+});
+
+test("even an authorized signer cannot install an invalid program", t => {
+  const { host, heads, admin } = fixture(t);
+  const parent = host.parent;
+  const invalid = amendment(admin, parent, Uint8Array.of(0));
+  assert.throws(() => host.amend(invalid));
+  assert.deepEqual(heads(), [null, null, null]);
+  assert.equal(host.parent, parent);
 });
