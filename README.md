@@ -58,7 +58,15 @@ The local caller signs a fresh challenge naming the action, container and,
 for writes, the item Ref. Loam also verifies the item's author. Only the
 host holds the store handle in this model. The tests assume one synchronous
 writer and trusted storage. There is no atomic check across a policy head
-and a separate data head. Amendments and recovery are still to come.
+and a separate data head.
+
+An amendment signs the complete replacement program and a parent of the
+form `programPin@governanceRevision` (or `programPin@initial`). Grants,
+including the administrator keys, are part of the program. The current
+program decides who may replace it in full. Loam checks the replacement's
+interface and imports the signed amendment into a dedicated container
+with its expected head. Data operations check that head after signing.
+An unknown head stops the host. Recovery is still to come.
 
 ## What follows
 
