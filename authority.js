@@ -63,6 +63,11 @@ function root(program) {
 
 const hex = bytes => Buffer.from(bytes).toString("hex");
 
+function copyRevision(bytes, label) {
+  if (!(bytes instanceof Uint8Array && bytes.length === 32)) throw new Error(`invalid ${label}`);
+  return new Uint8Array(bytes);
+}
+
 // Require one new standing amendment with author proof at each revision.
 // A later signature cannot make an earlier unsigned amendment acceptable.
 function* history(store) {
@@ -159,19 +164,16 @@ export function authority(store, program) {
       revision = result.revision;
       plan = next;
     },
-    read(signer, name) {
-      const container = authorize(signer, "read", name);
-      const head = store.head(container);
-      if (!head) return { revision: null, standing: [] };
-      const { revision } = head;
+    read(signer, name, pin) {
+      const requested = pin === undefined ? undefined : copyRevision(pin, "data revision");
+      const container = authorize(signer, "read", name, requested);
+      const revision = requested ?? store.head(container)?.revision;
+      if (!revision) return { revision: null, standing: [] };
       const { standing } = checked(storeStanding({ store, container, revision, all: true }));
       return { revision, standing };
     },
     write(signer, name, expectedHead, items) {
-      if (expectedHead !== null && !(expectedHead instanceof Uint8Array && expectedHead.length === 32)) {
-        throw new Error("invalid expected head");
-      }
-      const expected = expectedHead === null ? null : new Uint8Array(expectedHead);
+      const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
       const count = Array.isArray(items) ? items.length : 0;
       if (!Number.isSafeInteger(count) || count < 1 || count > 32) throw new Error("invalid batch size");
       const claims = [];
