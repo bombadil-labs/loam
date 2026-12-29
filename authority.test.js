@@ -7,7 +7,7 @@ import test from "node:test";
 import { localSigner, signAssertion } from "rhizomatic/algebra";
 import { encodeRequest } from "rhizomatic/coverage";
 import { localStore } from "rhizomatic/store";
-import { amendment, authority, dataContainer, governance, signed } from "./authority.js";
+import { amendment, authority, dataContainer, embedded, governance, signed } from "./authority.js";
 import { policy } from "./policy.js";
 
 const key = () => localSigner(randomBytes(32));
@@ -33,7 +33,10 @@ function fixture(t, ...otherAdmins) {
   const initial = policy(owners, { administrators: [admin.key, ...otherAdmins] });
   const host = authority(store, initial);
   const heads = () => [dataContainer("left"), dataContainer("right"), governance()].map(store.head);
-  return { store, reopen, host, heads, owners, a, b, admin, initial };
+  const embed = authenticate => embedded(store, initial, {
+    containers: new Map([["left", dataContainer("left")]]), authenticate,
+  });
+  return { store, reopen, host, heads, owners, a, b, admin, initial, embed };
 }
 
 test("each owner writes their own container and reads both", t => {
@@ -278,6 +281,90 @@ test("bindings reject invalid names, malformed coordinates, aliases and governan
   }
   assert.throws(() => bind([["left", pair], ["right", structuredClone(pair)]]), /duplicate/);
   assert.throws(() => bind([["left", structuredClone(governance())]]), /reserved/);
+});
+
+test("embedded writes authenticate once and share policy, authorship and expected-head checks", t => {
+  const { store, initial, embed, heads, a, b, admin } = fixture(t);
+  assert.throws(() => embed(null), /authenticator/);
+  assert.throws(() => embedded(store, initial, { authenticate: () => a.key }), /container map/);
+  const original = note(a, "old"), other = note(b, "other");
+  const calls = [];
+  const db = embed((...args) => {
+    calls.push(args);
+    if (args[0] !== "valid") throw new Error("login failed");
+    return Buffer.from(a.key);
+  });
+  assert.deepEqual(Object.keys(db).sort(), ["read", "write"]);
+  const { revision } = db.write("valid", "left", null, [original]);
+  assert.deepEqual(db.read("valid", "left", revision).existing, [original.ref]);
+  assert.deepEqual(calls, [["valid", "write", "left"], ["valid", "read", "left"]]);
+  const before = heads();
+  assert.throws(() => db.read("expired", "left", revision), /login failed/);
+  assert.throws(() => db.write("valid", "left", null, [note(a, "late")]), /head-changed/);
+  assert.throws(() => db.write("valid", "left", revision, [note(a, "new"), other]), /wrong author/);
+  assert.throws(() => embed(() => b.key).write(null, "left", revision, [other]), /denied/);
+  assert.throws(() => embed(() => admin.key).read(null, "left", revision), /denied/);
+  for (const invalid of [null, "key", randomBytes(31), Promise.resolve(a.key)]) {
+    assert.throws(() => embed(() => invalid).write(null, "left", revision, [original]), /invalid actor/);
+  }
+  assert.deepEqual(heads(), before);
+});
+
+test("embedded selection checks a pin with withdrawals outside the selected refs", t => {
+  const { embed, a } = fixture(t);
+  const db = embed(() => a.key);
+  const old = note(a, "old"), gone = withdraw(a, old), fresh = note(a, "new");
+  const first = db.write(null, "left", null, [old]);
+  const { revision } = db.write(null, "left", first.revision, [gone, fresh]);
+  const read = refs => db.read(null, "left", revision, refs);
+  const missing = Array.from({ length: 63 }, () => randomBytes(32));
+  assert.deepEqual(read(missing), { existing: [], standing: [] });
+  assert.deepEqual(read([old.ref, ...missing]), { existing: [old.ref], standing: [] });
+  const all = read();
+  assert.deepEqual(new Set(all.existing), new Set([old.ref, gone.ref, fresh.ref]));
+  assert.deepEqual(new Set(all.standing.map(row => row.ref)), new Set([gone.ref, fresh.ref]));
+  const pin = first.revision.slice(), refs = [old.ref.slice()];
+  const mutating = embed(() => {
+    pin.fill(0);
+    refs[0].fill(0);
+    refs.length = 0;
+    return a.key;
+  });
+  assert.deepEqual(mutating.read(null, "left", pin, refs).standing.map(row => row.ref), [old.ref]);
+  for (const invalid of [[], null, [randomBytes(31)], [old.ref, Buffer.from(old.ref)], [...missing, old.ref, fresh.ref]]) {
+    assert.throws(() => read(invalid), /selection|ref/);
+  }
+  for (const bad of [undefined, null, randomBytes(31), randomBytes(32)]) {
+    assert.throws(() => db.read(null, "left", bad, [old.ref]), /invalid data revision|incomplete/);
+  }
+});
+
+test("embedded reads require author proof at the pin even for withdrawn bodies", t => {
+  const { store, embed, a, b } = fixture(t);
+  const db = embed(() => b.key);
+  const item = note(a, "unsigned"), gone = withdraw(a, item);
+  const { proof } = signAssertion(item.bytes, "co-sign", b);
+  const append = items => store.importItems(dataContainer("left"), items).revision;
+  const first = append([item.bytes, proof]);
+  const second = append([gone.bytes, gone.proof]);
+  const last = append([item.proof]);
+  for (const pin of [first, second]) {
+    assert.throws(() => db.read(null, "left", pin), /missing author proof/);
+    assert.throws(() => db.read(null, "left", pin, [item.ref]), /missing author proof/);
+  }
+  assert.deepEqual(db.read(null, "left", last, [item.ref]), { existing: [item.ref], standing: [] });
+});
+
+test("a governance change during embedded authentication invalidates even a historical read", t => {
+  const { host, embed, a, b, admin, owners } = fixture(t);
+  const { revision } = host.write(a, "left", null, [note(a, "one")]);
+  host.write(a, "left", revision, [note(a, "two")]);
+  const db = embed(() => {
+    host.amend(amendment(admin, host.parent, policy(owners, { sharedReads: false })));
+    return b.key;
+  });
+  assert.throws(() => db.read(null, "left", revision), /unknown governance head/);
+  assert.throws(() => embed(() => b.key).read(null, "left", revision), /denied/);
 });
 
 test("private withdrawals leave the other owner's shared answer and evidence unchanged", t => {

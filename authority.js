@@ -93,12 +93,33 @@ function containerLookup(options) {
   };
 }
 
-function copyRevision(bytes, label) {
+function copy32(bytes, label) {
   if (!(bytes instanceof Uint8Array && bytes.length === 32)) throw new Error(`invalid ${label}`);
   return new Uint8Array(bytes);
 }
 
-export const readPin = pin => pin === undefined ? undefined : copyRevision(pin, "data revision");
+export const readPin = pin => pin === undefined ? undefined : copy32(pin, "data revision");
+
+function selection(refs) {
+  if (refs === undefined) return { all: true };
+  const count = Array.isArray(refs) ? refs.length : 0;
+  if (!Number.isSafeInteger(count) || count < 1 || count > 64) throw new Error("invalid selection");
+  const copies = [];
+  for (let i = 0; i < count; i++) copies.push(copy32(refs[i], "ref"));
+  if (new Set(copies.map(hex)).size !== count) throw new Error("duplicate ref");
+  return { refs: copies };
+}
+
+function signedView(scope) {
+  // An inventory needs a first pass to learn which proofs to check, including withdrawals.
+  const checkSigned = scope.refs ?? checked(storeStanding(scope)).existing;
+  const { existing, standing, signed } = checked(storeStanding({ ...scope, checkSigned }));
+  if (scope.all && !isDeepStrictEqual(new Set(existing.map(hex)), new Set(checkSigned.map(hex)))) {
+    throw new Error("inconsistent inventory");
+  }
+  if (existing.some(ref => !signed.has(hex(ref)))) throw new Error("missing author proof");
+  return { existing, standing };
+}
 
 // Require one new standing amendment with author proof at each revision.
 // A later signature cannot make an earlier unsigned amendment acceptable.
@@ -125,7 +146,7 @@ function* history(store) {
 }
 
 export function batch(expectedHead, items) {
-  const expected = expectedHead === null ? null : copyRevision(expectedHead, "expected head");
+  const expected = expectedHead === null ? null : copy32(expectedHead, "expected head");
   const count = Array.isArray(items) ? items.length : 0;
   if (!Number.isSafeInteger(count) || count < 1 || count > 32) throw new Error("invalid batch size");
   const claims = [];
@@ -158,8 +179,23 @@ function localActor(signer, ...args) {
   return verified(signed(signer, pointers)).signer;
 }
 
-// A single writer owns the store. Only accepted amendments advance this head.
 export function authority(store, program, options) {
+  return createHost(store, program, options);
+}
+
+// The trusted application authenticates and binds the entire request before use.
+export function embedded(store, program, options) {
+  const authenticate = options?.authenticate;
+  if (typeof authenticate !== "function") throw new Error("invalid authenticator");
+  function actor(credential, action, name) {
+    if (!isContainerName(name)) throw new Error("invalid container name");
+    return copy32(authenticate(credential, action, name), "actor");
+  }
+  return createHost(store, program, options, actor);
+}
+
+// A single writer owns the store. Only accepted amendments advance this head.
+function createHost(store, program, options, embeddedActor) {
   const lookup = containerLookup(options);
   let plan = root(program);
   let revision = null;
@@ -226,6 +262,19 @@ export function authority(store, program, options) {
       const container = authorize(actor, "write", name, claims);
       const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
       return checked(store.importItems(container, members, undefined, expected));
+    };
+  }
+
+  if (embeddedActor) {
+    return {
+      read(credential, name, pin, refs) {
+        const revision = copy32(pin, "data revision");
+        const selected = selection(refs);
+        const actor = embeddedActor(credential, "read", name);
+        const container = authorize(actor, "read", name);
+        return signedView({ store, container, revision, ...selected });
+      },
+      write: writer(embeddedActor),
     };
   }
 
