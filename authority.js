@@ -4,6 +4,7 @@ import {
   GENERATION, PROFILE, checkProgram, decodeAssertion, encodeAssertion, makeValue,
   programInterface, programPin, runProgramObserved, runResult, signAssertion, verifyProof,
 } from "rhizomatic/algebra";
+import { sha256 } from "rhizomatic/assertion";
 import { programImportCount } from "rhizomatic/program";
 import { storeStanding } from "rhizomatic/store";
 import { compareValues } from "rhizomatic/value";
@@ -27,9 +28,11 @@ export function signed(signer, pointers) {
 }
 
 // Snapshot caller-owned bytes once. Only the proof establishes the author and Ref.
-function verified(item) {
-  const bytes = Uint8Array.from(item.bytes);
-  const proof = Uint8Array.from(item.proof);
+function verified({ bytes, proof }, remaining = Infinity) {
+  if (!(bytes instanceof Uint8Array && proof instanceof Uint8Array)) throw new Error("invalid item");
+  if (bytes.byteLength + proof.byteLength > remaining) throw new Error("batch too large");
+  bytes = new Uint8Array(bytes);
+  proof = new Uint8Array(proof);
   const { supportsAuthor, signer, ref } = checked(verifyProof(bytes, proof));
   if (!supportsAuthor) throw new Error("author signature required");
   return { bytes, proof, signer, ref };
@@ -123,14 +126,20 @@ export function authority(store, program) {
   }
   checkHead();
 
-  function authorize(signer, action, name, claim) {
+  function authorize(signer, action, name, expected, claims = []) {
     const challenge = [
       { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
       { role: "nonce", context: null, target: { kind: "text", value: randomBytes(32).toString("hex") } },
     ];
-    if (claim) challenge.push({ role: "item", context: null, target: { kind: "ref", address: claim.ref } });
+    if (expected !== undefined) {
+      const value = expected === null ? "initial" : hex(expected);
+      challenge.push({ role: "revision", context: null, target: { kind: "text", value } });
+    }
+    for (const { ref, proof } of claims) {
+      challenge.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
+    }
     const { signer: actor } = verified(signed(signer, challenge));
-    if (claim && !Buffer.from(actor).equals(claim.signer)) throw new Error("wrong author");
+    if (claims.some(claim => !isDeepStrictEqual(actor, claim.signer))) throw new Error("wrong author");
 
     // Finish caller callbacks before consulting the governing head.
     checkHead();
@@ -158,10 +167,23 @@ export function authority(store, program) {
       const { standing } = checked(storeStanding({ store, container, revision, all: true }));
       return { revision, standing };
     },
-    write(signer, name, item) {
-      const claim = verified(item);
-      const container = authorize(signer, "write", name, claim);
-      return checked(store.importItems(container, [claim.bytes, claim.proof]));
+    write(signer, name, expectedHead, items) {
+      if (expectedHead !== null && !(expectedHead instanceof Uint8Array && expectedHead.length === 32)) {
+        throw new Error("invalid expected head");
+      }
+      const expected = expectedHead === null ? null : new Uint8Array(expectedHead);
+      const count = Array.isArray(items) ? items.length : 0;
+      if (!Number.isSafeInteger(count) || count < 1 || count > 32) throw new Error("invalid batch size");
+      const claims = [];
+      let remaining = 128 * 1024;
+      for (let i = 0; i < count; i++) {
+        const claim = verified(items[i], remaining);
+        remaining -= claim.bytes.length + claim.proof.length;
+        claims.push(claim);
+      }
+      const container = authorize(signer, "write", name, expected, claims);
+      const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
+      return checked(store.importItems(container, members, undefined, expected));
     },
   };
 }

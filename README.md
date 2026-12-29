@@ -35,7 +35,8 @@ Application approvals stay outside Loam.
 1. The operator pins an ordinary Rhizomatic program as the initial root.
    Its bytes include the owner bindings and administrator keys.
 2. The local caller signs a fresh challenge naming the action, container
-   and, for writes, the item Ref. Loam verifies the item's author too.
+   and, for writes, the expected revision and ordered item Refs with
+   their proof digests. Loam verifies each item's author too.
 3. Loam checks the governance head after signing. The program filters
    one request. Only an exact match lets Loam access the data container.
 
@@ -51,6 +52,15 @@ Restart replays governance from the initial program in revision order.
 Each revision must add one amendment with its author proof already present.
 Replay uses the same parent and permission checks as live adoption.
 Restoring a previous program still gives it a new governance revision.
+
+### Atomic corrections
+
+`write(signer, name, expectedHead, items)` takes a 32-byte data revision
+or `null` for a new container. One batch holds 1–32 items from the caller,
+up to 128 KiB of signed bodies and proofs combined. Loam verifies them all
+and imports once against that head. A withdrawal and replacement advance
+one revision together. A stale head refuses the whole batch. Repeating
+only existing items at the current head leaves the revision unchanged.
 
 ### Private withdrawal
 
