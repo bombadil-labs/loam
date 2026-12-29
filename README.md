@@ -78,6 +78,50 @@ item. Withdrawing each privately leaves the other owner's shared answers,
 encoded store requests and responses unchanged. The withdrawal itself
 remains visible to the private owner. Withdrawal does not erase history.
 
+### Read over a local Unix socket
+
+Run this example from the repository root after installation. It puts the
+host and caller in one process for convenience. Only the caller needs the
+signing key. The host takes the public key and keeps the sole store handle.
+
+```sh
+node --input-type=module <<'EOF'
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { localSigner } from "rhizomatic/algebra";
+import { localStore } from "rhizomatic/store";
+import { authority } from "./authority.js";
+import { policy } from "./policy.js";
+import { client, listen } from "./socket.js";
+
+const dir = mkdtempSync("/tmp/loam-");
+const path = dir + "/loam.sock";
+const owner = localSigner(randomBytes(32));
+const store = localStore(dir + "/local.sqlite");
+const host = authority(store, policy({ notes: owner.key }));
+const service = await listen(host, path);
+try {
+  const db = client(path);
+  console.log(await db.read(owner, "notes"));
+} finally {
+  await service.close();
+  store.close();
+  rmSync(dir, { recursive: true });
+}
+EOF
+```
+
+Use a trusted socket path in a private directory owned by the current
+user (mode 0700). The client trusts the host and filesystem, including
+parent directories and other processes with the same user ID. It signs
+its own request with a fresh server nonce. Replies are unsigned. Only
+reads are available over the socket. Amendments stay local to the host.
+
+One request per connection, eight connections at once. The five-second
+I/O deadline includes the challenge and cannot interrupt synchronous
+evaluation. Absolute paths are limited to 100 UTF-8 bytes, names to 256,
+requests to 320 KiB and replies to 1 MiB. Oversized answers fail in full.
+
 ### Limits
 
 - One synchronous writer owns trusted storage. Data writes and governance
