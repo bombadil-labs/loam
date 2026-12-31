@@ -295,7 +295,7 @@ test("embedded writes authenticate once and share policy, authorship and expecte
     if (args[0] !== "valid") throw new Error("login failed");
     return Buffer.from(a.key);
   });
-  assert.deepEqual(Object.keys(db).sort(), ["read", "write"]);
+  assert.deepEqual(Object.keys(db).sort(), ["admit", "evidence", "read", "write"]);
   const { revision } = db.write("valid", "left", null, [original]);
   assert.deepEqual(db.read("valid", "left", revision).existing, [original.ref]);
   assert.deepEqual(calls, [["valid", "write", "left"], ["valid", "read", "left"]]);
