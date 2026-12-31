@@ -8,7 +8,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { ExecutionLimit, localSigner } from "rhizomatic/algebra";
 import { localStore } from "rhizomatic/store";
-import { amendment, authority, challenge, signed } from "./authority.js";
+import { admission, amendment, authority, challenge, signed } from "./authority.js";
 import { policy } from "./policy.js";
 import { client, listen } from "./socket.js";
 
@@ -208,4 +208,26 @@ test("the query output limit applies before socket reply encoding", async t => {
   await assert.rejects(db.read(b, "left"), /refused/);
   assert.equal((await db.read(b, "left", pin)).standing.length, 9);
   assert.equal(host.read(b, "left").standing.length, 10);
+});
+
+test("socket admissions and evidence require fresh, distinct permissions", async t => {
+  const { a, b, db, start, host, owners, admin } = fixture(t);
+  await start();
+  const item = note(a, "carried");
+  const bundle = admission(b, "right", null, [item]);
+  await assert.rejects(db.admit(b, "right", null, bundle), /refused/);
+  const allow = history => policy(owners, { admissions: true, history, administrators: [admin.key] });
+  host.amend(amendment(admin, host.parent, allow(false)));
+  const { revision } = await db.admit(b, "right", null, bundle);
+  await assert.rejects(db.evidence(a, "right", revision, item.ref), /refused/);
+  host.amend(amendment(admin, host.parent, allow(true)));
+  assert.deepEqual(await db.evidence(b, "right", revision, item.ref), { bytes: item.bytes, proof: item.proof });
+  const session = host.session();
+  const proof = signed(b, challenge(session.nonce, "evidence", "right", revision, [], item.ref)).proof;
+  assert.throws(() => session.evidence({ key: b.key, proof }, "right", revision, bundle[0].ref));
+  const gone = signed(a, [{ role: "negates", context: null, target: { kind: "ref", address: item.ref } }]);
+  const updated = await db.admit(b, "right", revision, admission(b, "right", revision, [gone]));
+  const current = await db.read(b, "right");
+  assert(!current.standing.some(row => hex(row.ref) === hex(item.ref)));
+  assert.deepEqual(await db.evidence(b, "right", updated.revision, item.ref), { bytes: item.bytes, proof: item.proof });
 });

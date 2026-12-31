@@ -136,6 +136,10 @@ const host = authority(store, initial);</code></pre>
       <dd>Read the latest revision or pass its 32-byte identifier to revisit it. A missing or foreign pin fails. An unpinned read of an unwritten container returns a null revision and no items. The <code>standing</code> list includes withdrawals that still apply. Select the roles your app displays.</dd>
       <dt><code>await db.write(signer, name, expectedHead, items)</code></dt>
       <dd>Send 1–32 signed items, at most 128 KiB of bodies and proofs together. Pass <code>null</code> for a new container. Otherwise use the revision you read. If another writer got there first, read again and reconsider the change. After a lost reply, check what committed before retrying.</dd>
+      <dt><code>await db.evidence(signer, name, pin, ref)</code></dt>
+      <dd>With <code>history: true</code>, a permitted reader can fetch the signed body at an exact revision, even after withdrawal. A missing reference returns null. A refusal leaves the answer unknown.</dd>
+      <dt><code>await db.admit(signer, name, expectedHead, items)</code></dt>
+      <dd>With <code>admissions: true</code>, owners can carry another person’s signed observations. Build <code>items</code> with <code>admission(signer, name, expectedHead, sources)</code>. The collector signs the membership separately. A later withdrawal must travel too. Both new permissions default to off.</dd>
       <dt><code>host.amend(amendment(admin, host.parent, nextProgram))</code></dt>
       <dd>Replace the rule locally. The signed proposal binds the next program to the current program and governance revision. A delayed proposal fails if the parent has changed, even if the rules have since changed back.</dd>
     </dl>
