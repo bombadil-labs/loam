@@ -17,7 +17,7 @@
     <a href="#explore">Walkthrough</a>
     <a href="#start">Quickstart</a>
     <a href="#reference">Reference</a>
-    <a href="https://github.com/bombadil-labs/loam/tree/v2">GitHub <span aria-hidden="true">↗</span></a>
+    <a href="https://github.com/bombadil-labs/loam/tree/main">GitHub <span aria-hidden="true">↗</span></a>
   </nav>
 </header>
 
@@ -62,7 +62,7 @@
       <div class="page" hidden>
         <p class="label">Marsh notebook <span id="rev"></span></p>
         <output aria-live="polite" aria-atomic="true"><strong></strong><span></span></output>
-        <p class="caption">Recorded results from <a href="https://github.com/bombadil-labs/loam/blob/v2/example.js">example.js</a></p>
+        <p class="caption">Recorded results from <a href="https://github.com/bombadil-labs/loam/blob/main/example.js">example.js</a></p>
       </div>
     </div>
     <details open id="results">
@@ -89,7 +89,7 @@
     </div>
     <div class="snippet">
       <div><span>Terminal</span><button type="button" aria-live="polite" hidden>Copy commands</button></div>
-      <pre tabindex="0" aria-label="Installation commands"><code>git clone --branch v2 --single-branch https://github.com/bombadil-labs/loam.git loam-v2
+      <pre tabindex="0" aria-label="Installation commands"><code>git clone https://github.com/bombadil-labs/loam.git loam-v2
 cd loam-v2
 npm ci --ignore-scripts
 node example.js</code></pre>
@@ -101,7 +101,7 @@ node example.js</code></pre>
       <li><strong>Correct a signed record.</strong> Mira signs a withdrawal and a replacement. One write adds both to her container. No reader can see half the correction.</li>
       <li><strong>Change the rule.</strong> An administrator signs a replacement program. The current program decides who can install it. A proposal can’t grant itself permission.</li>
     </ol>
-    <p>Try changing the corrected count in <a href="https://github.com/bombadil-labs/loam/blob/v2/example.js">the example</a> and run it again. The original count and the two refusals should stay the same.</p>
+    <p>Try changing the corrected count in <a href="https://github.com/bombadil-labs/loam/blob/main/example.js">the example</a> and run it again. The original count and the two refusals should stay the same.</p>
   </section>
 
   <section id="reference">
@@ -111,9 +111,9 @@ node example.js</code></pre>
       <p><a href="https://github.com/bombadil-labs/rhizomatic">Rhizomatic</a> stores signed statements and runs programs. Loam checks the caller’s signature and enforces the program’s answer. Your application decides what the statements mean.</p>
     </div>
     <h3>From a local checkout</h3>
-    <p>Import <a href="https://github.com/bombadil-labs/loam/blob/v2/policy.js">policy.js</a> and
-      <a href="https://github.com/bombadil-labs/loam/blob/v2/authority.js">authority.js</a> on the host.
-      <a href="https://github.com/bombadil-labs/loam/blob/v2/socket.js">socket.js</a> connects local clients.
+    <p>Import <a href="https://github.com/bombadil-labs/loam/blob/main/policy.js">policy.js</a> and
+      <a href="https://github.com/bombadil-labs/loam/blob/main/authority.js">authority.js</a> on the host.
+      <a href="https://github.com/bombadil-labs/loam/blob/main/socket.js">socket.js</a> connects local clients.
       These interfaces are experimental.</p>
     <div class="snippet">
       <div><span>Choose a policy</span></div>
@@ -158,7 +158,7 @@ const host = authority(store, initial);</code></pre>
 </main>
 <footer>
   <a class="brand" href="#main"><img src="mark.svg" width="28" height="28" alt="">Loam</a>
-  <a href="https://github.com/bombadil-labs/loam/tree/v2">Source</a>
+  <a href="https://github.com/bombadil-labs/loam/tree/main">Source</a>
   <a href="https://github.com/bombadil-labs/loam/tree/loam1-final">v1 archive</a>
   <a href="#main">Back to top ↑</a>
 </footer>

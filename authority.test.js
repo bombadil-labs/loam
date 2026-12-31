@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -593,4 +593,38 @@ test("absence, unsigned evidence and a later proof give different answers", t =>
   const after = store.importItems(dataContainer("left"), [x.proof]);
   assert.throws(() => host.evidence(b, "left", before.revision, x.ref), /missing author proof/);
   assert.deepEqual(host.evidence(b, "left", after.revision, x.ref), { bytes: x.bytes, proof: x.proof });
+});
+
+test("a clean fixture rebuild drops a target and keeps the bystander's signed evidence", t => {
+  const dir = mkdtempSync(join(tmpdir(), "loam-dispose-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const old = mkdtempSync(join(dir, "source-"));
+  const a = key(), rules = policy({ field: a.key }, { history: true });
+  const marker = randomBytes(32).toString("hex");
+  const target = note(a, marker), bystander = note(a, "keep");
+  const source = localStore(join(old, "data.sqlite"));
+  let kept;
+  try {
+    const host = authority(source, rules);
+    const { revision } = host.write(a, "field", null, [target, bystander]);
+    kept = host.evidence(a, "field", revision, bystander.ref);
+  } finally { source.close(); }
+  assert(readFileSync(join(old, "data.sqlite")).includes(marker));
+
+  const path = join(dir, "fresh.sqlite");
+  const fresh = localStore(path);
+  let pin;
+  try { pin = authority(fresh, rules).write(a, "field", null, [kept]).revision; }
+  finally { fresh.close(); }
+  const check = localStore(path, { create: false });
+  try {
+    const reader = authority(check, rules);
+    assert.equal(reader.evidence(a, "field", pin, target.ref), null);
+    assert.deepEqual(reader.evidence(a, "field", pin, bystander.ref), kept);
+  } finally { check.close(); }
+  rmSync(old, { recursive: true });
+  for (const name of readdirSync(dir)) {
+    const bytes = readFileSync(join(dir, name));
+    for (const removed of [marker, target.ref, target.proof]) assert(!bytes.includes(removed));
+  }
 });

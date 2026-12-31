@@ -12,19 +12,23 @@ up the original observation, even after the correction. If sharing
 ends, the old reference still identifies the observation. It no
 longer opens the notebook.
 
-[**Explore the field guide →**](https://bombadil-labs.github.io/loam/v2/) ·
+[**Explore the field guide →**](https://bombadil-labs.github.io/loam/) ·
 [Read the example](example.js) · [Loam v1](https://github.com/bombadil-labs/loam/tree/loam1-final)
 
 <br clear="right">
 
 ## Try it locally
 
-This is the **v2 preview**. Use the latest Node.js 24.x release, npm and Git on Linux.
+Main now carries the **v2 preview**. Keep existing v1 databases with
+[the archived implementation](https://github.com/bombadil-labs/loam/tree/loam1-final).
+Start the preview in a fresh directory. There is no automatic migration.
+
+Use the latest Node.js 24.x release, npm and Git on Linux.
 Run from source. The example creates disposable keys, a temporary
 SQLite database and a private Unix socket, then cleans up.
 
 ```sh
-git clone --branch v2 --single-branch https://github.com/bombadil-labs/loam.git loam-v2
+git clone https://github.com/bombadil-labs/loam.git loam-v2
 cd loam-v2
 npm ci --ignore-scripts
 node example.js
@@ -152,7 +156,7 @@ Restart checks the rule history, with quadratic cost as it grows. It cannot
 detect rollback to an older valid store on its own. Withdrawal preserves
 history. It cannot erase saved copies.
 
-See the [API and limits](https://bombadil-labs.github.io/loam/v2/#reference)
+See the [API and limits](https://bombadil-labs.github.io/loam/#reference)
 or open [the guide](docs/index.html) locally. Remote hosting, federation
 and verified erasure remain future work.
 
@@ -161,8 +165,10 @@ and verified erasure remain future work.
 Keep one behavior per PR. Name the consumer, line budget and a case that
 would disprove the design. Keep policy in the program. Require independent
 review and green CI before merge. After four changes, spend the next one
-consolidating. Before replacing v1, demonstrate erasure on fixtures with
-both a removed target and a surviving bystander.
+consolidating. Keep the disposal test for a removed target and surviving
+bystander. It rebuilds one disposable notebook, checks the replacement
+files and removes the source directory. It cannot verify physical media
+erasure or remove copies elsewhere.
 
 ## License
 
