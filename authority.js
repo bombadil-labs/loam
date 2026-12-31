@@ -7,7 +7,8 @@ import {
 import { sha256 } from "rhizomatic/assertion";
 import { programImportCount } from "rhizomatic/program";
 import { storeStanding } from "rhizomatic/store";
-import { compareValues } from "rhizomatic/value";
+import { makeRequest, responseType } from "rhizomatic/coverage";
+import { compareValues, decodeValue, inspectValue } from "rhizomatic/value";
 import { requests, rootInterface } from "./policy.js";
 
 function checked(result) {
@@ -159,7 +160,49 @@ export function batch(expectedHead, items) {
   return { expected, claims };
 }
 
-export function challenge(nonce, action, name, expected, claims = []) {
+// The destination owner signs a separate statement. Its presence is evidence of intent.
+// Replaying such a statement as ordinary data never grants permission to write.
+function membership(name, expected, claims) {
+  return [
+    { role: "loam.admission", context: null, target: { kind: "text", value: name } },
+    { role: "parent", context: null, target: { kind: "text", value: expected ? hex(expected) : "initial" } },
+    ...claims.map(({ ref }) => ({ role: "member", context: null, target: { kind: "ref", address: ref } })),
+  ];
+}
+
+export function admission(signer, name, expectedHead, items) {
+  if (!isContainerName(name)) throw new Error("invalid container name");
+  const { expected, claims } = batch(expectedHead, items);
+  const statement = signed(signer, membership(name, expected, claims));
+  return [statement, ...claims.map(({ bytes, proof }) => ({ bytes, proof }))];
+}
+
+// A proof lookup alone cannot distinguish an absent body from an unsigned one.
+function evidenceAt(store, container, revision, ref, limits) {
+  const key = checked(makeValue({ kind: "record", fields: [["ref", { kind: "ref" }]] },
+    [["ref", { kind: "ref", address: ref }]])).value;
+  const requests = ["body", "proof"].map(index => checked(makeRequest({
+    generation: GENERATION, profile: PROFILE, ...container, revision, cutoffs: [], at: null, index, key,
+  })).request);
+  const [body, proofs] = store.query(requests, { includeBodies: true, limits });
+  if (body.kind !== "complete" || proofs.kind !== "complete") throw new Error("incomplete evidence");
+  if (!body.bodies.length) return null;
+  const [bytes] = body.bodies;
+  const decoded = checked(decodeAssertion(bytes));
+  if (body.bodies.length !== 1 || !isDeepStrictEqual(decoded.ref, ref)) throw new Error("unexpected body");
+  const rows = checked(decodeValue(proofs.rows, responseType(requests[1]), limits)).value;
+  for (const row of inspectValue(rows).value) {
+    const fields = new Map(new Map(row).get("value"));
+    if (isDeepStrictEqual(fields.get("signer").key, decoded.body.author)) {
+      const proof = fields.get("proof").contents;
+      verified({ bytes, proof });
+      return { bytes, proof };
+    }
+  }
+  throw new Error("missing author proof");
+}
+
+export function challenge(nonce, action, name, expected, claims = [], selected) {
   const pointers = [
     { role: `loam.${action}`, context: null, target: { kind: "text", value: name } },
     { role: "nonce", context: null, target: { kind: "text", value: nonce } },
@@ -167,6 +210,9 @@ export function challenge(nonce, action, name, expected, claims = []) {
   if (expected !== undefined) {
     const value = expected === null ? "initial" : hex(expected);
     pointers.push({ role: "revision", context: null, target: { kind: "text", value } });
+  }
+  if (action === "evidence") {
+    pointers.push({ role: "selected", context: null, target: { kind: "ref", address: selected } });
   }
   for (const { ref, proof } of claims) {
     pointers.push({ role: "item", context: hex(sha256(proof)), target: { kind: "ref", address: ref } });
@@ -234,11 +280,11 @@ function createHost(store, program, options, embeddedActor) {
   }
   checkHead();
 
-  function authorize(actor, action, name, claims = []) {
-    if (claims.some(claim => !isDeepStrictEqual(actor, claim.signer))) throw new Error("wrong author");
-
+  function authorize(actor, action, name) {
     // Finish caller callbacks before consulting the governing head.
     checkHead();
+    if (action === "admit") enforce(actor, "write", name);
+    if (action === "evidence") enforce(actor, "read", name);
     enforce(actor, action, name);
     return lookup(name);
   }
@@ -255,11 +301,28 @@ function createHost(store, program, options, embeddedActor) {
     };
   }
 
-  function writer(authenticate) {
+  function evidence(authenticate, limits) {
+    return (credentials, name, pin, selected) => {
+      const revision = copy32(pin, "data revision");
+      const ref = copy32(selected, "ref");
+      const actor = authenticate(credentials, "evidence", name, revision, [], ref);
+      return evidenceAt(store, authorize(actor, "evidence", name), revision, ref, limits);
+    };
+  }
+
+  function writer(authenticate, action = "write") {
     return (credentials, name, expectedHead, items) => {
       const { expected, claims } = batch(expectedHead, items);
-      const actor = authenticate(credentials, "write", name, expected, claims);
-      const container = authorize(actor, "write", name, claims);
+      const actor = authenticate(credentials, action, name, expected, claims);
+      if (action === "admit") {
+        const [statement, ...sources] = claims;
+        if (!sources.length || !isDeepStrictEqual(statement.ref, assertion(actor, membership(name, expected, sources)).ref)) {
+          throw new Error("invalid admission");
+        }
+      } else if (claims.some(claim => !isDeepStrictEqual(actor, claim.signer))) {
+        throw new Error("wrong author");
+      }
+      const container = authorize(actor, action, name);
       const members = claims.flatMap(({ bytes, proof }) => [bytes, proof]);
       return checked(store.importItems(container, members, undefined, expected));
     };
@@ -275,6 +338,8 @@ function createHost(store, program, options, embeddedActor) {
         return signedView({ store, container, revision, ...selected });
       },
       write: writer(embeddedActor),
+      admit: writer(embeddedActor, "admit"),
+      evidence: evidence(embeddedActor),
     };
   }
 
@@ -290,7 +355,8 @@ function createHost(store, program, options, embeddedActor) {
     }
     // Each store query has its own budget. A standing read can issue many queries.
     const limits = { ...DEFAULT_LIMITS, keyColumns: 2048, outputOctets: 2 ** 20 };
-    return { nonce, read: reader(actor, limits), write: writer(actor) };
+    return { nonce, read: reader(actor, limits), write: writer(actor),
+      admit: writer(actor, "admit"), evidence: evidence(actor, limits) };
   }
 
   return {
@@ -308,5 +374,7 @@ function createHost(store, program, options, embeddedActor) {
     },
     read: reader(localActor),
     write: writer(localActor),
+    admit: writer(localActor, "admit"),
+    evidence: evidence(localActor),
   };
 }

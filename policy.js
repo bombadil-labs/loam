@@ -8,7 +8,8 @@ export const rootInterface = {
 };
 
 // The operator pins these bytes, including the owner bindings.
-export function policy(owners, { sharedReads = true, administrators = [], privateOwners = {} } = {}) {
+export function policy(owners, { sharedReads = true, administrators = [], privateOwners = {}, admissions = false, history = false } = {}) {
+  if (typeof admissions !== "boolean" || typeof history !== "boolean") throw new Error("invalid permission");
   const privateNames = Object.keys(privateOwners);
   if (privateNames.some(name => Object.hasOwn(owners, name))) {
     throw new Error("ambiguous container");
@@ -25,8 +26,9 @@ export function policy(owners, { sharedReads = true, administrators = [], privat
   const sharedAccess = E.and(member, shared);
   // Preserve the original program pin when there are no private containers.
   const readable = privateNames.length ? E.or(own, sharedAccess) : sharedAccess;
-  const read = E.and(action("read"), sharedReads ? readable : own);
-  const write = E.and(action("write"), own);
+  // Leave existing policy bytes unchanged unless the operator opts in.
+  const read = E.and(history ? E.or(action("read"), action("evidence")) : action("read"), sharedReads ? readable : own);
+  const write = E.and(admissions ? E.or(action("write"), action("admit")) : action("write"), own);
 
   const admins = E.literal(T.set(T.key), administrators.map(hex));
   const amend = E.and(action("amend"), E.member(actor, admins));

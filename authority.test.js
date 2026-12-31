@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -7,7 +8,7 @@ import test from "node:test";
 import { localSigner, signAssertion } from "rhizomatic/algebra";
 import { encodeRequest } from "rhizomatic/coverage";
 import { localStore } from "rhizomatic/store";
-import { amendment, authority, dataContainer, embedded, governance, signed } from "./authority.js";
+import { admission, amendment, authority, dataContainer, embedded, governance, signed } from "./authority.js";
 import { policy } from "./policy.js";
 
 const key = () => localSigner(randomBytes(32));
@@ -294,7 +295,7 @@ test("embedded writes authenticate once and share policy, authorship and expecte
     if (args[0] !== "valid") throw new Error("login failed");
     return Buffer.from(a.key);
   });
-  assert.deepEqual(Object.keys(db).sort(), ["read", "write"]);
+  assert.deepEqual(Object.keys(db).sort(), ["admit", "evidence", "read", "write"]);
   const { revision } = db.write("valid", "left", null, [original]);
   assert.deepEqual(db.read("valid", "left", revision).existing, [original.ref]);
   assert.deepEqual(calls, [["valid", "write", "left"], ["valid", "read", "left"]]);
@@ -531,4 +532,65 @@ test("missing, foreign and malformed pins never fall back to the latest data", t
   for (const pin of [null, randomBytes(31), { revision }]) {
     assert.throws(() => host.read(b, "right", pin), /invalid data revision/);
   }
+});
+
+test("the admitting key signs the destination, parent and ordered sources without taking authorship", t => {
+  const { host, owners, admin, a, b, heads, embed } = fixture(t);
+  const first = note(b, "one"), second = note(b, "two");
+  const bundle = admission(a, "left", null, [first, second]);
+  assert.throws(() => host.admit(a, "left", null, bundle), /denied/);
+  const rules = policy(owners, { admissions: true, history: true, administrators: [admin.key] });
+  host.amend(amendment(admin, host.parent, rules));
+  const before = heads();
+  assert.throws(() => host.write(a, "left", null, bundle), /wrong author/);
+  assert.throws(() => host.admit(b, "left", null, admission(b, "left", null, [first])), /denied/);
+  for (const bad of [
+    [bundle[0]], [bundle[0], second, first], [bundle[0], first],
+    admission(b, "left", null, [first]), admission(a, "right", null, [first]),
+    admission(a, "left", randomBytes(32), [first]),
+    [bundle[0], first, { bytes: second.bytes, proof: first.proof }],
+  ]) assert.throws(() => host.admit(a, "left", null, bad));
+  assert.deepEqual(heads(), before);
+
+  const db = embed(user => user.key);
+  const { revision } = db.admit(a, "left", null, bundle);
+  assert.throws(() => host.admit(a, "left", null, bundle), /head-changed/);
+  const { standing } = db.read(b, "left", revision);
+  assert.equal(standing.length, 3);
+  const receipt = standing.find(row => row.pointers[0].role === "loam.admission");
+  assert.deepEqual(receipt.author, a.key);
+  assert.deepEqual(receipt.pointers.slice(2).map(p => p.target.address), [first.ref, second.ref]);
+  assert.equal(standing.filter(row => isDeepStrictEqual(row.author, b.key)).length, 2);
+  assert.deepEqual(db.evidence(b, "left", revision, first.ref), { bytes: first.bytes, proof: first.proof });
+  assert.equal(host.evidence(a, "left", revision, note(b, "absent").ref), null);
+  assert.throws(() => host.evidence(a, "right", revision, first.ref));
+  assert.throws(() => host.evidence(a, "left", undefined, first.ref));
+  host.amend(amendment(admin, host.parent, policy(owners)));
+  assert.throws(() => db.evidence(a, "left", revision, first.ref), /unknown governance head/);
+  assert.throws(() => host.evidence(a, "left", revision, first.ref), /denied/);
+});
+
+test("read signed evidence even when no revision contained a standing replacement", t => {
+  const { store, owners, a, b, reopen } = fixture(t);
+  const rules = policy(owners, { history: true });
+  const host = authority(store, rules);
+  const original = note(a, "unknown");
+  const change = signed(a, [{ role: "replaces", context: null, target: { kind: "ref", address: original.ref } }]);
+  const before = host.write(a, "left", null, [original]);
+  const after = host.write(a, "left", before.revision, [change, withdraw(a, change)]);
+  const reader = authority(reopen(), rules);
+  assert.equal(reader.evidence(b, "left", before.revision, change.ref), null);
+  assert.deepEqual(reader.evidence(b, "left", after.revision, change.ref), { bytes: change.bytes, proof: change.proof });
+  assert.equal(reader.read(b, "left").standing.some(row => isDeepStrictEqual(row.ref, change.ref)), false);
+  assert.throws(() => reader.admit(a, "left", after.revision, admission(a, "left", after.revision, [note(b, "new")])), /denied/);
+});
+
+test("absence, unsigned evidence and a later proof give different answers", t => {
+  const { store, owners, a, b } = fixture(t);
+  const host = authority(store, policy(owners, { history: true }));
+  const x = note(a, "later");
+  const before = store.importItems(dataContainer("left"), [x.bytes]);
+  const after = store.importItems(dataContainer("left"), [x.proof]);
+  assert.throws(() => host.evidence(b, "left", before.revision, x.ref), /missing author proof/);
+  assert.deepEqual(host.evidence(b, "left", after.revision, x.ref), { bytes: x.bytes, proof: x.proof });
 });

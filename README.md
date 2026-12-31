@@ -93,6 +93,54 @@ Both operations enforce current policy. Full inventory takes two passes.
 Library limits apply per query. A small selection can still require many
 queries to resolve withdrawals.
 
+## Keep the original author
+
+An owner can collect another person's signed observation in a second
+notebook. The observation keeps its original author and address. The
+collector signs a separate statement naming the destination, expected
+head and ordered member references. Both enter the notebook together.
+
+Enable these actions explicitly in the initial policy or an authorized
+amendment. The default policy keeps both off.
+
+```js
+import { admission, authority } from "./authority.js";
+import { policy } from "./policy.js";
+
+const rules = policy({ marsh: mira.key, study: jo.key }, {
+  admissions: true, history: true
+});
+const host = authority(store, rules);
+const source = host.evidence(jo, "marsh", marshRevision, observationRef);
+if (source === null) throw new Error("Observation missing at that revision");
+const items = admission(jo, "study", null, [source]);
+const result = host.admit(jo, "study", null, items);
+```
+
+Here Mira and Jo hold signers. The marsh already contains a signed
+observation, and the study is new. The same calls work on the socket
+client with `await`, or on an embedded host with the corresponding
+credentials. Build the admission with the collector's signer in all cases.
+A trusted embedding must authenticate the new actions and bind the
+selected reference or complete batch to the request.
+
+- **Evidence** requires both `read` and `evidence`. The policy option
+  `history: true` grants it to permitted readers, including shared readers.
+  Pass a container, a 32-byte revision and one 32-byte reference. A
+  withdrawn observation still returns its original `{ bytes, proof }`.
+  Absence at that revision returns `null`. Missing author proof, denied
+  access or an unavailable revision fails. Ordinary reads still show what stands.
+- **Admission** requires both `write` and `admit`. The option
+  `admissions: true` grants it to owners. Include 1–31 signed sources.
+  The statement counts toward the 32-item and 128 KiB batch limits.
+  A statement records intent. It cannot grant access or prove acceptance
+  on its own. Only admit material you may share with the destination's readers.
+
+Ordinary writes still require the writer's own signature on every item.
+Membership in a second container does not follow later withdrawals automatically.
+Admit the signed withdrawal there to apply it. A collector cannot withdraw an
+original author's observation on their behalf.
+
 ## Where it’s safe to experiment
 
 Use disposable data and a single writer on a trusted machine. The client
