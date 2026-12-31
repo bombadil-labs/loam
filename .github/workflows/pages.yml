@@ -1,10 +1,4 @@
-# The tutorial ships (SPEC §16): every push to main rebuilds site-dist/ from the same commit
-# as the library it teaches — version skew is impossible by construction — and deploys it to
-# GitHub Pages. Nothing built is ever committed; the packets are committed data the arc test
-# verifies byte-identical on every gate. (Enabling Pages for the repo — Settings → Pages →
-# Source: GitHub Actions — is a one-time human step; this workflow is inert until then.)
 name: pages
-
 on:
   push:
     branches: [main]
@@ -20,37 +14,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run build
-      - run: node scripts/gen-packets.mjs --check
-      - run: node scripts/build-site.mjs
-      - name: Read the reviewed v2 guide
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          ref: 41cd33ea62c4efcccc92a8670bdbade4f7e25e54
-          path: guide
-          sparse-checkout: docs
-          persist-credentials: false
-      - name: Add the static guide alongside the v1 tutorial
-        run: install -Dm644 -t site-dist/v2 guide/docs/{index.html,guide.css,guide.js,mark.svg,valley.svg}
-        shell: bash
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site-dist
-  deploy:
-    needs: build
+  publish:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Keep the original field guide address alongside the site root
+        run: |
+          mkdir -p public/v2
+          cp docs/* public/
+          cp docs/* public/v2/
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
       - id: deployment
         uses: actions/deploy-pages@v4

@@ -1,0 +1,106 @@
+:root {
+  --paper:#faf7ed; --ink:#153e35; --pine:#215745; --muted:#4e6359;
+  --red:#a83e1b; --line:#c9cbbb; --serif:Georgia,"Times New Roman",serif;
+  font: 112.5%/1.62 system-ui,sans-serif;
+  color:var(--ink); background:var(--paper);
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p,dl,dd,fieldset,legend,pre { margin:0; padding:0 }
+body { border-top:5px solid var(--ink) }
+a { color:var(--pine); text-underline-offset:.22em; text-decoration-thickness:.07em }
+a:hover,summary:hover { color:var(--red) }
+:focus-visible { outline:3px solid #146dc2; outline-offset:5px }
+.skip { position:absolute; top:-6em; left:1em; padding:.5em; background:white }
+.skip:focus { top:.5em }
+nav,footer,.hero,section { width:min(1160px,89%); margin:auto }
+nav,footer,.brand,.actions,.snippet div { display:flex; align-items:center; gap:1.8rem }
+nav,footer,.snippet div { flex-wrap:wrap }
+.hero > *, .experiment > *, label { min-width:0; overflow-wrap:anywhere }
+nav,footer { padding:1.1rem 0; font-size:.85rem; font-weight:550 }
+nav { border-bottom:1px solid var(--line) }
+nav a,.brand { color:var(--ink); text-decoration:none }
+nav a:hover { text-decoration:underline }
+.brand { gap:.42rem; font: bold 1.85rem/1.2 var(--serif); letter-spacing:-.06em; margin-right:auto }
+.brand span,.label,.snippet div { font:600 .73rem/1.5 ui-monospace,"Liberation Mono",monospace; letter-spacing:.09em; text-transform:uppercase }
+.brand span { border:1px solid var(--line); padding:0 .3em; border-radius:4px; font-size:.66rem; margin-left:.25em }
+.hero { display:grid; grid-template-columns:1fr 1.06fr; align-items:center; padding:clamp(3rem,6vw,5.2rem) 0; gap:1.5rem }
+.hero img { width:100%; height:auto }
+.label { color:var(--red); display:flex; align-items:center; gap:.6em }
+.sun { display:inline-block; width:.75em; height:.75em; border-radius:50%; background:#d65428 }
+h1,h2,h3,.insight,output strong { font:400 3rem/1.06 var(--serif); letter-spacing:-.045em; text-wrap:balance }
+h1 { font-size:clamp(3.65rem,7.7vw,5.75rem); margin:.21em 0 .25em; line-height:.98 }
+h1 em { color:var(--red) }
+.lead { max-width:26em; color:#355348; font-size:1.1rem }
+.actions { margin-top:1.65rem; font-size:.9rem; font-weight:600; flex-wrap:wrap; gap:1.3rem }
+.button { text-decoration:none; display:inline-flex; align-items:center; gap:1.4em; padding:.75em 1.25em; border-radius:.35em; color:white; background:var(--pine) }
+.button:hover { color:white; background:var(--red) }
+section,footer { border-top:1px solid var(--line); padding:3.6rem 0 }
+section > *, .intro { max-width:47rem; margin-inline:auto }
+h2 { margin:.28em 0 .4em; font-size:clamp(2.25rem,4.2vw,3.2rem) }
+h3 { font-size:1.7rem; margin:1.45em auto .5em }
+.intro { margin-bottom:1.6rem }
+.experiment { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); background:#e8ecdd; border-radius:.55rem }
+.experiment:has(form[hidden]) { display:none }
+form { padding:1.6rem }
+fieldset { border:0; min-width:0; display:flex; flex-wrap:wrap; gap:.5rem }
+fieldset+fieldset { margin-top:1.15rem }
+legend { font-size:.85rem; font-weight:600; margin-bottom:.3rem }
+label { cursor:pointer; flex:1 1 7rem; display:flex; gap:.4em; align-items:center; padding:.55rem .5rem; border:1px solid #6e7e70; border-radius:.3rem; font-size:.82rem; color:var(--ink) }
+input { margin:0; accent-color:#be4920 }
+label:has(:checked) { background:var(--pine); color:white; border-color:var(--pine) }
+label:has(:focus-visible) { outline:3px solid #146dc2; outline-offset:3px }
+label:hover { text-decoration:underline }
+.page { background:#fffdf5; margin:1rem; padding:1.5rem; border:1px solid var(--line); border-radius:.3rem; box-shadow:0 4px 10px #1c3f2e0a }
+.page:not([hidden]) { display:flex; flex-direction:column; justify-content:space-between; gap:1.4rem }
+.page .label { justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.8em }
+output strong { display:block; font-size:clamp(2.6rem,5vw,3.8rem); margin-bottom:.18em }
+output span,.caption,summary,table { font-size:.9rem }
+.caption { font-size:.78rem; color:var(--muted) }
+summary { cursor:pointer; padding:.6rem 0; font-weight:600 }
+table { width:100%; border-collapse:collapse; text-align:left }
+caption { text-align:left; margin:.5rem 0; font-style:italic }
+th,td { border-bottom:1px solid var(--line); padding:.5rem .35rem }
+.insight { font-size:1.5rem; line-height:1.35; letter-spacing:-.02em; margin-top:1.2rem; border-left:3px solid var(--red); padding-left:1rem }
+.insight em { color:var(--red) }
+code { font: .9em/1.65 ui-monospace,"Liberation Mono",monospace; overflow-wrap:anywhere }
+.snippet { background:#12382f; color:#fcf6df; border-radius:.45rem; margin-block:1rem }
+.snippet div { padding:.55rem 1.2rem; justify-content:space-between; color:#d2e1c5; border-bottom:1px solid #48685b }
+button { background:transparent; color:white; font:500 .8rem system-ui; cursor:pointer; border:1px solid #93ac9e; border-radius:.25rem; padding:.4rem .65rem }
+button:hover { background:var(--paper); color:var(--ink) }
+pre { padding:1rem 1.2rem 1.2rem; white-space:pre-wrap; font-size:.94rem }
+.steps { padding-left:1.5em; margin-block:1rem }
+.steps li { padding-left:.25em; margin-bottom:.75em }
+.steps li::marker { color:var(--red); font-weight:bold }
+dl { margin-block:1.4rem }
+dt { border-top:1px solid var(--line); padding-top:1.2rem; color:var(--red) }
+dt code { font-weight:600 }
+dd { padding:.3rem 0 1.2rem }
+.limits { background:#e8ecdd; padding:1.5rem; border-radius:.35rem }
+.limits h3 { margin-top:0 }
+.limits p+p { margin-top:.8rem }
+footer { padding-block:1.6rem }
+@media(max-width:56.25em) {
+  :root { font-size:100% }
+  .hero { grid-template-columns:1.1fr 1fr; gap:.2rem }
+  form { padding:1.2rem }
+  .experiment { grid-template-columns:1fr }
+  .page { margin-top:0 }
+}
+@media(max-width:46.875em) {
+  nav,footer { gap:.8rem 1.1rem }
+  nav .brand { flex-basis:100% }
+  .hero { grid-template-columns:1fr; padding:2.6rem 0 1.55rem }
+  .hero img { width:min(90%,420px); margin:1.9rem auto 0 }
+  h1 { font-size:clamp(3rem,14vw,4.8rem) }
+  section { padding-block:2.5rem }
+  label, button { min-height:44px }
+  table { font-size:.84rem }
+  th,td { padding:.5rem .18rem; overflow-wrap:anywhere }
+}
+@media(max-width:26.56em) {
+  nav,footer { justify-content:space-between; gap:.7rem .35rem; font-size:.78rem }
+  footer .brand { flex-basis:100% }
+  .actions { gap:1rem }
+  .button { gap:.6em }
+}
+@media(forced-colors:active) { label:has(:checked) { outline:2px solid Highlight } }
